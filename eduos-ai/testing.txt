@@ -1,0 +1,107 @@
+# EDUOS ERP - END-TO-END TESTING ARCHITECTURE & IMPACT MATRIX
+
+This document outlines the testing architecture for the EduOS ERP. It defines the cause-and-effect relationships between different modules. When an action is taken in one module, it triggers a "domino effect" across the system. This guide ensures that when you test a feature, you know exactly what else to check to confirm end-to-end functionality.
+
+================================================================================
+PART 1: ROLE-BASED ACCESS CONTROL (RBAC) TESTING
+================================================================================
+Before testing any feature, you must verify it against the role attempting the action.
+
+1. Super Admin / Institution Owner: 
+   - Effect: Can see and do everything across all campuses.
+   - Verification: Ensure no restricted pages throw 403 errors.
+
+2. Principal / Admin:
+   - Effect: Can manage their specific campus. Cannot change global billing/subscription settings.
+   - Verification: Ensure `Settings > Billing` is inaccessible. Ensure cross-campus data is invisible.
+
+3. Staff / Teacher:
+   - Effect: Can only manage Attendance, Examinations (Mark Entry), and LMS courses they are assigned to.
+   - Verification: Ensure HR, Finance (Fees), and Automation tabs are hidden or blocked.
+
+4. Parent:
+   - Effect: Can only view data related to their linked children.
+   - Verification: Ensure they can only see Fees, Attendance, and LMS grades for their child.
+
+5. Student:
+   - Effect: Can only access LMS, view their own timetable, and view their own attendance.
+
+================================================================================
+PART 2: MODULE INTERDEPENDENCIES (THE DOMINO EFFECT)
+================================================================================
+When adding or updating records, the system must cascade these changes. Here is what to test:
+
+### A. The Student Lifecycle
+ACTION: Add a new student via `Admissions > Convert to Student` OR `Students > Add Student`.
+WHAT IT AFFECTS (What to check next):
+1. Database: A row is added to `app_users` (authentication) and `students` (profile).
+2. Fees Module: The system should generate an initial "Term Fee" or "Admission Fee" invoice for this student.
+3. LMS Module: The student should now be able to log in and see courses assigned to their Class/Section.
+4. Transport/Hostel: The student becomes available in the dropdowns to be assigned a bus route or hostel room.
+5. Attendance: The student appears on the daily roll-call roster for their assigned class.
+
+### B. The HR & Staff Lifecycle
+ACTION: Add a new employee via `HR > Add Staff`.
+WHAT IT AFFECTS (What to check next):
+1. Database: A row is added to `app_users` and `employees`.
+2. Payroll Module: When "Process Monthly Payroll" is clicked, this new employee must be included in the calculation based on their salary structure.
+3. Timetable Module: The employee becomes available to be assigned to teach specific periods.
+4. LMS Module: If their role is "Teacher", they gain the ability to create courses and assignments.
+
+### C. The Finance Cycle
+ACTION: A Parent pays a Fee Invoice.
+WHAT IT AFFECTS (What to check next):
+1. Fees Module: Invoice status changes from `pending` to `paid`.
+2. Dashboard / AI Insights: Total Revenue metrics increase. The "Predicted Defaults" AI widget should recalculate and remove this parent if they were flagged as high risk.
+3. Communication Module: An automated payment receipt should be triggered via Email/SMS.
+
+### D. Automation Workflows
+ACTION: A trigger event occurs (e.g., "Fee Overdue").
+WHAT IT AFFECTS (What to check next):
+1. Automation Module: A record is inserted into `workflow_executions`.
+2. Communication Module: A WhatsApp/SMS message is dispatched to the parent.
+3. Tasks Module: A task may be automatically created for the Admin to "Follow up with Parent".
+
+================================================================================
+PART 3: STEP-BY-STEP END-TO-END TEST PLAN
+================================================================================
+
+To ensure the entire ERP is working, execute this flow in order:
+
+[ ] TEST 1: INSTITUTION SETUP
+- Go to `Settings > Institution Profile`. Update the logo and name.
+- Expected Result: The Sidebar and Topbar instantly reflect the new branding.
+
+[ ] TEST 2: ACADEMIC STRUCTURE
+- Go to `Setup`. Add a Class (e.g., "Grade 10") and a Section (e.g., "A").
+- Expected Result: "Grade 10 - A" is now available across the ERP (Students, Fees, Timetable).
+
+[ ] TEST 3: THE ADMISSION
+- Go to `Admissions`. Create an Enquiry.
+- Move it to "Converted".
+- Expected Result: The enquiry disappears from the pipeline and a new Student is created in the Directory.
+
+[ ] TEST 4: INVOICING & PAYMENT
+- Go to `Fees`. Find the student created in Test 3.
+- Generate an Invoice for "Tuition Fee".
+- Mark it as Paid.
+- Expected Result: Dashboard revenue increases. Student is marked "Clear" of dues.
+
+[ ] TEST 5: DAILY OPERATIONS
+- Go to `Attendance`. Select "Grade 10 - A". Mark the student as "Absent".
+- Expected Result: An SMS/WhatsApp is sent to the parent (via Communication hub).
+
+[ ] TEST 6: EXAMINATIONS & ACADEMICS
+- Go to `LMS`. Create an Assignment for "Grade 10 - A".
+- Go to `Examinations`. Enter marks for the student.
+- Expected Result: Report Card can be generated pulling data from both Exam marks and Attendance records.
+
+[ ] TEST 7: PAYROLL PROCESSING
+- Go to `HR`. Ensure at least one active staff member exists.
+- Click "Process Monthly Payroll".
+- Expected Result: Payroll records are generated for all active staff, deducting any "Leave Without Pay" days found in the HR Leave Requests module.
+
+================================================================================
+CONCLUSION
+================================================================================
+By following this architecture, you are not just testing if a "Submit" button works. You are verifying the connective tissue of the ERP. If Test 3 (Admissions) fails, Tests 4, 5, and 6 will also fail. Always test sequentially!

@@ -1,0 +1,44 @@
+import { getSession } from "@/lib/data/session";
+import { requireRole } from "@/lib/auth-helpers";
+import { redirect } from "next/navigation";
+import { Laptop, ArrowLeft } from "lucide-react";
+import Link from "next/link";
+import { IntegrationsClient } from "@/components/settings/integrations-client";
+
+export const metadata = { title: "Integrations | EduOS" };
+
+export default async function IntegrationsSettingsPage() {
+  const session = await getSession();
+  if (!session) redirect("/login");
+
+  try {
+    await requireRole(["super_admin", "institution_owner", "admin", "principal"]);
+  } catch {
+    redirect("/dashboard/settings");
+  }
+
+  const branding = (session.institution.branding as Record<string, unknown> | null) || {};
+  const initialState = (branding.integrations as Record<string, boolean> | undefined) || undefined;
+
+  return (
+    <div className="space-y-6 animate-in fade-in zoom-in-95 duration-300">
+      <div className="flex items-center gap-4">
+        <Link
+          href="/dashboard/settings"
+          className="inline-flex items-center justify-center rounded-md border border-input bg-background p-2 hover:bg-accent transition-colors"
+        >
+          <ArrowLeft className="size-4" />
+        </Link>
+        <div>
+          <h1 className="text-3xl font-bold tracking-tight flex items-center gap-3">
+            <Laptop className="size-7 text-indigo-500" />
+            Integrations &amp; Add-ons
+          </h1>
+          <p className="text-muted-foreground mt-1">Connect EduOS with third-party tools and services.</p>
+        </div>
+      </div>
+
+      <IntegrationsClient initialState={initialState} />
+    </div>
+  );
+}

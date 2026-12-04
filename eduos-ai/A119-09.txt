@@ -1,0 +1,94 @@
+================================================================================
+EduOS AI ERP - End-to-End Roles and Features Overview
+================================================================================
+
+This document provides a comprehensive map of all roles in the EduOS system, the pages they can access, and the specific permissions (Create, Read, Update, Delete) they hold within those pages to form a complete end-to-end School Management System.
+
+--------------------------------------------------------------------------------
+1. SUPER ADMIN / INSTITUTION OWNER / PRINCIPAL
+--------------------------------------------------------------------------------
+Description: The highest level of access. Oversees the entire institution, focuses on high-level analytics, AI insights, and system configuration.
+
+Pages & Access:
+- Dashboard (/dashboard): FULL READ. Sees aggregated stats (finance, students, faculty).
+- AI Insights (/dashboard/ai-insights): FULL READ/WRITE. Views and resolves AI predictive risks (e.g., student dropout risks, revenue shortfall).
+- All Operational Pages: FULL READ. Can view HR, Transport, Hostel, LMS, Fees, etc.
+- Settings & Users (/dashboard/settings): FULL READ/WRITE. Can create, edit, delete any user role (Teachers, Admins, Students).
+- Configuration: Can configure academic years, campuses, and global settings.
+
+--------------------------------------------------------------------------------
+2. ADMIN / HR / ACCOUNTANT
+--------------------------------------------------------------------------------
+Description: The core operational staff managing day-to-day back-office tasks, payroll, fees, and student records.
+
+Pages & Access:
+- Dashboard (/dashboard): READ. Sees operational stats.
+- HR & Payroll (/dashboard/hr): FULL READ/WRITE. Can add/delete staff, run monthly payroll, manage leaves.
+- Fees & Finance (/dashboard/fees): FULL READ/WRITE. Can create fee structures, assign fees to students, collect payments, generate invoices.
+- Admissions (/dashboard/admissions): FULL READ/WRITE. Manage the pipeline of incoming students, move leads through stages, admit students.
+- Students (/dashboard/students): FULL READ/WRITE. Create, edit, and archive student profiles.
+- Settings & Users (/dashboard/settings): READ/WRITE (Limited). Can invite standard staff, but cannot delete Super Admins.
+
+--------------------------------------------------------------------------------
+3. TEACHER / HOD (Head of Department)
+--------------------------------------------------------------------------------
+Description: The academic staff responsible for teaching, grading, and interacting with students.
+
+Pages & Access:
+- Dashboard (/dashboard): READ. Sees their schedule, upcoming classes, and pending tasks.
+- LMS (/dashboard/lms): 
+    - READ/WRITE for courses assigned to them.
+    - Can Create/Edit/Delete Modules, Materials, and Assignments.
+    - Can Grade Assignment Submissions.
+- Attendance (/dashboard/attendance): FULL READ/WRITE. Can mark daily/subject-wise attendance for their assigned classes.
+- Examinations (/dashboard/examinations): READ/WRITE. Can enter marks for students in their subjects.
+- Communication (/dashboard/communication): READ/WRITE. Can send notices to their students or parents.
+- Tasks (/dashboard/tasks): READ/WRITE. Manage their personal to-do list and workflow actions.
+
+--------------------------------------------------------------------------------
+4. STUDENT
+--------------------------------------------------------------------------------
+Description: The learners enrolled in the institution.
+
+Pages & Access:
+- Dashboard (/dashboard): READ. Sees their upcoming classes, pending assignments, and attendance percentage.
+- LMS (/dashboard/lms): 
+    - READ ONLY for Published courses they are enrolled in.
+    - WRITE (Submit) for Assignments. Cannot grade or view other students' submissions.
+- Timetable (/dashboard/timetable): READ. Views their weekly class schedule.
+- Library (/dashboard/library): READ. Search for books, view their issued books and due dates.
+- My Profile (/dashboard/my-profile): READ. View their personal info, digital ID, and academic history.
+
+--------------------------------------------------------------------------------
+5. PARENT (Phase E/F Expansion)
+--------------------------------------------------------------------------------
+Description: Guardians linked to one or more students.
+
+Pages & Access:
+- Parent Portal (/dashboard/my-children): READ. 
+    - Can switch between their multiple children.
+    - Views attendance, grades, and discipline records ONLY for their linked children.
+- Fees (/dashboard/fees): READ/WRITE (Pay). Can view pending invoices for their children and process payments.
+- Communication (/dashboard/communication): READ. Receive notices from Teachers and Admins.
+
+--------------------------------------------------------------------------------
+6. SPECIALIZED STAFF (Transport Manager, Hostel Warden, Librarian)
+--------------------------------------------------------------------------------
+Description: Staff with highly specific operational domains.
+
+Pages & Access (Transport Manager):
+- Transport (/dashboard/transport): FULL READ/WRITE. Add buses, create routes, assign drivers, link students to stops.
+
+Pages & Access (Hostel Warden):
+- Hostel (/dashboard/hostel): FULL READ/WRITE. Create buildings/rooms, allocate beds to students, track hostel fees.
+
+Pages & Access (Librarian):
+- Library (/dashboard/library): FULL READ/WRITE. Catalog physical books, issue/return books, charge late fees.
+
+================================================================================
+Conclusion on Architecture:
+- Routes: All routes are protected by Next.js middleware.
+- UI Consistency: The sidebar dynamically hides links the user doesn't have access to. 
+- Component State: The exact same page (e.g., /dashboard/lms) renders differently (showing/hiding 'Create' buttons) based on the user's role.
+- Database Security: Supabase Row Level Security (RLS) acts as the final barrier. Even if a Student hacked the UI to see a "Delete Course" button, the database will block the deletion because the student's auth token does not carry the 'teacher' or 'admin' role.
+================================================================================
