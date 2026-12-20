@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { sessionWithRole, ROLE_GROUPS } from "@/lib/auth-helpers";
 import { createClient } from "@/lib/supabase/server";
 import { getSession } from "@/lib/data/session";
 import type { Workflow, WorkflowAction } from "@/types/database";
@@ -14,8 +15,8 @@ interface CreateWorkflowInput {
 }
 
 export async function createWorkflow(input: CreateWorkflowInput) {
-  const session = await getSession();
-  if (!session) return { error: "Not authenticated" };
+  const session = await sessionWithRole(ROLE_GROUPS.admin);
+  if (!session) return { error: "You do not have permission for this action." };
 
   if (!input.name.trim()) return { error: "Name is required" };
   if (input.actions.length === 0) return { error: "Add at least one action" };
@@ -68,8 +69,8 @@ export async function createWorkflow(input: CreateWorkflowInput) {
 }
 
 export async function setWorkflowStatus(workflowId: string, status: Workflow["status"]) {
-  const session = await getSession();
-  if (!session) return { error: "Not authenticated" };
+  const session = await sessionWithRole(ROLE_GROUPS.admin);
+  if (!session) return { error: "You do not have permission for this action." };
 
   const supabase = await createClient();
   const { error } = await supabase
@@ -85,8 +86,8 @@ export async function setWorkflowStatus(workflowId: string, status: Workflow["st
 }
 
 export async function executeWorkflowTest(workflowName: string) {
-  const session = await getSession();
-  if (!session) return { error: "Not authenticated" };
+  const session = await sessionWithRole(ROLE_GROUPS.admin);
+  if (!session) return { error: "You do not have permission for this action." };
 
   const supabase = await createClient();
   

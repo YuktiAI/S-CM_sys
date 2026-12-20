@@ -4,7 +4,8 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { requireRole, getCurrentContext } from "@/lib/auth-helpers";
 import type { Enquiry } from "@/types/database";
-import { createAdminClient } from "@/lib/supabase/admin";
+import { issueAccount, rollbackAccounts } from "@/lib/security/accounts";
+import { studentLoginEmail } from "@/lib/security/credentials";
 import { createEnquirySchema, updateEnquiryStageSchema } from "@/lib/validations/admissions";
 
 // Only specific roles can manage admissions
@@ -76,137 +77,72 @@ export async function updateEnquiryStage(enquiryId: string, status: Enquiry["sta
   }
 }
 
-export async function convertEnquiryToStudent(enquiryId: string) {
+export async function convertEnquiryToStudent(enquiryId: string): Promise<{
+  success?: boolean;
+  studentId?: string;
+  credentials?: { label: string; login: string; password: string }[];
+  error?: string;
+}> {
+  const created: string[] = [];
   try {
     const { institutionId } = await getCurrentContext();
     await requireRole(ADMISSIONS_ROLES);
 
-    const adminClient = createAdminClient();
-
-    // 1. Fetch enquiry
-    const { data: enquiry, error: fetchError } = await adminClient
+    const supabase = await createClient();
+    const { data: enquiry } = await supabase
       .from("enquiries")
       .select("*")
       .eq("id", enquiryId)
       .eq("institution_id", institutionId)
-      .single();
+      .maybeSingle();
 
-    if (fetchError || !enquiry) throw new Error("Enquiry not found");
+    if (!enquiry) return { error: "Enquiry not found" };
+    if (enquiry.status === "converted") return { error: "This enquiry has already been converted." };
 
-    if (enquiry.status !== "converted") {
-      await adminClient.from("enquiries").update({ status: "converted" }).eq("id", enquiryId);
-    }
-
-    // Parse names
-    const parts = enquiry.student_name.trim().split(" ");
+    const parts = String(enquiry.student_name).trim().split(/\s+/);
     const firstName = parts[0];
-    const lastName = parts.slice(1).join(" ") || "";
-    const parentFirstName = enquiry.parent_name || "Parent";
+    const lastName = parts.slice(1).join(" ") || null;
+    const fullName = `${firstName} ${lastName || ""}`.trim();
 
-    // 2. Create or find parent
-    let parentId = null;
-    const { data: existingParent } = await adminClient
-      .from("parents")
-      .select("id")
-      .eq("institution_id", institutionId)
-      .eq("phone", enquiry.phone)
-      .single();
-
-    if (existingParent) {
-      parentId = existingParent.id;
-    } else {
-      const { data: newParent, error: parentError } = await adminClient
-        .from("parents")
-        .insert({
-          institution_id: institutionId,
-          first_name: parentFirstName,
-          phone: enquiry.phone,
-          email: enquiry.email,
-        })
-        .select("id")
-        .single();
-      if (parentError) throw parentError;
-      parentId = newParent.id;
-    }
-
-    // 3. Create Supabase Auth User for Student
-    const studentNumber = `STU${new Date().getFullYear()}${Math.floor(1000 + Math.random() * 9000)}`;
-    const password = "password123";
-    const { data: newAuth, error: authError } = await adminClient.auth.admin.createUser({
-      email: enquiry.email || `student_${studentNumber}@eduos.local`,
-      password,
-      email_confirm: true,
-      user_metadata: { full_name: `${firstName} ${lastName}`.trim() }
-    });
-
-    if (authError) throw authError;
-    const userId = newAuth.user.id;
-
-    // 4. Create app_users record
-    await adminClient.from("app_users").insert({
-      id: userId,
-      institution_id: institutionId,
-      full_name: `${firstName} ${lastName}`.trim(),
-      email: enquiry.email || null,
-      phone: enquiry.phone,
+    // Student login with a random one-time password (never a shared default)
+    const account = await issueAccount({
+      email: studentLoginEmail(`enq${String(enquiry.id).slice(0, 8)}`, institutionId),
+      fullName,
+      institutionId,
       role: "student",
-      status: "active",
+      phone: enquiry.phone,
     });
+    created.push(account.userId);
 
-    // 5. Create Student
-    const { data: newStudent, error: studentError } = await adminClient
-      .from("students")
-      .insert({
-        institution_id: institutionId,
-        user_id: userId,
+    // Parent, student, link and enrollment in one transaction
+    const { data: studentId, error: enrollError } = await supabase.rpc("enroll_student", {
+      p: {
+        user_id: account.userId,
         first_name: firstName,
         last_name: lastName,
-        student_number: studentNumber,
         parent_phone: enquiry.phone,
-        status: "active",
-      })
-      .select("id")
-      .single();
-
-    if (studentError) throw studentError;
-    const studentId = newStudent.id;
-
-    // 4. Link Student to Parent
-    await adminClient.from("student_parents").insert({
-      institution_id: institutionId,
-      student_id: studentId,
-      parent_id: parentId,
-      relationship: "Parent",
-      is_primary: true
+        parent_first_name: enquiry.parent_name || "Parent",
+        parent_email: enquiry.email || null,
+        relationship: "guardian",
+        class_id: enquiry.interested_class_id || null,
+      },
     });
+    if (enrollError) throw enrollError;
 
-    // 5. Create default enrollment if they selected a class
-    if (enquiry.interested_class_id) {
-      // Find current academic year
-      const { data: academicYear } = await adminClient
-        .from("academic_years")
-        .select("id")
-        .eq("institution_id", institutionId)
-        .eq("is_current", true)
-        .single();
-
-      if (academicYear) {
-        await adminClient.from("student_enrollments").insert({
-          institution_id: institutionId,
-          student_id: studentId,
-          academic_year_id: academicYear.id,
-          class_id: enquiry.interested_class_id,
-          enrollment_status: "enrolled"
-        });
-      }
-    }
+    // Only mark converted once the student really exists
+    await supabase.from("enquiries").update({ status: "converted" }).eq("id", enquiryId).eq("institution_id", institutionId);
 
     revalidatePath("/dashboard/admissions");
     revalidatePath("/dashboard/students");
-    return { success: true, studentId };
-  } catch (error: any) {
+    return {
+      success: true,
+      studentId: studentId as string,
+      credentials: [{ label: `Student (${fullName})`, login: account.email, password: account.temporaryPassword }],
+    };
+  } catch (error: unknown) {
+    await rollbackAccounts(created);
     console.error("Conversion failed:", error);
-    return { error: error.message };
+    return { error: error instanceof Error ? error.message : (error as { message?: string })?.message || "Conversion failed." };
   }
 }
 

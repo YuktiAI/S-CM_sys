@@ -10,7 +10,7 @@ export const metadata = { title: "Reports | EduOS" };
 
 export default async function ReportsPage() {
   const session = await getSession();
-  if (!session) redirect("/login");
+  if (!session) redirect("/auth/signout?reason=inactive");
 
   try {
     await requireRole(["super_admin", "institution_owner", "principal", "admin", "accountant", "hod"]);

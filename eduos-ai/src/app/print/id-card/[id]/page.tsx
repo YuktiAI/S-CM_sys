@@ -10,7 +10,7 @@ export const metadata = {
 
 export default async function PrintIdCardPage({ params }: { params: Promise<{ id: string }> }) {
   const session = await getSession();
-  if (!session) redirect("/login");
+  if (!session) redirect("/auth/signout?reason=inactive");
 
   const { id } = await params;
   const student = await getStudentProfile(session.institution.id, id);

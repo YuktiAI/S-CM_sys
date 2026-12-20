@@ -104,15 +104,21 @@ async function TimetableContent({ sectionId }: { sectionId?: string }) {
   // --- Admin/HOD/Principal: full editable builder -----------------------
   if (!EDITOR_ROLES.has(session.appUser.role)) return null;
 
-  const classes = await getClassesWithSections(session.institution.id);
+  const inst = session.institution.id;
+  // Independent queries run in parallel (audit P5).
+  const [classes, entries, subjects, teachers] = await Promise.all([
+    getClassesWithSections(inst),
+    sectionId ? getSectionTimetable(inst, sectionId, academicYear.id) : Promise.resolve([]),
+    sectionId ? getSubjectsForSection(inst, sectionId) : Promise.resolve([]),
+    getTeachers(inst),
+  ]);
   const selectedSection = classes.flatMap((c) => c.sections).find((s) => s.id === sectionId);
   const campusId = selectedSection ? classes.find((c) => c.sections.some((s) => s.id === sectionId))?.campus_id : null;
 
-  const timeSlots = campusId ? await getTimeSlots(session.institution.id, campusId) : [];
-  const entries = sectionId ? await getSectionTimetable(session.institution.id, sectionId, academicYear.id) : [];
-  const subjects = sectionId ? await getSubjectsForSection(session.institution.id, sectionId) : [];
-  const teachers = await getTeachers(session.institution.id);
-  const classrooms = campusId ? await getClassroomsForCampus(session.institution.id, campusId) : [];
+  const [timeSlots, classrooms] = await Promise.all([
+    campusId ? getTimeSlots(inst, campusId) : Promise.resolve([]),
+    campusId ? getClassroomsForCampus(inst, campusId) : Promise.resolve([]),
+  ]);
 
   return (
     <div className="flex flex-col gap-5 animate-in fade-in slide-in-from-bottom-4 duration-500">

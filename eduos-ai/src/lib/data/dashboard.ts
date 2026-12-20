@@ -12,20 +12,18 @@ export interface DashboardStats {
 export async function getDashboardStats(institutionId: string): Promise<DashboardStats> {
   const supabase = await createClient();
 
-  const [{ count: totalStudents }, { count: totalFaculty }, { count: pendingEnquiries }, { data: finance }, { data: attendanceRows }] =
+  // Attendance is averaged in the database (audit P6) instead of pulling
+  // one row per student into the server.
+  const [{ count: totalStudents }, { count: totalFaculty }, { count: pendingEnquiries }, { data: finance }, { data: attendancePct }] =
     await Promise.all([
-      supabase.from("students").select("*", { count: "exact", head: true }).eq("institution_id", institutionId).eq("status", "active"),
-      supabase.from("app_users").select("*", { count: "exact", head: true }).eq("institution_id", institutionId).eq("role", "teacher"),
-      supabase.from("enquiries").select("*", { count: "exact", head: true }).eq("institution_id", institutionId).in("status", ["new", "contacted", "application_started"]),
+      supabase.from("students").select("id", { count: "exact", head: true }).eq("institution_id", institutionId).eq("status", "active"),
+      supabase.from("app_users").select("id", { count: "exact", head: true }).eq("institution_id", institutionId).eq("role", "teacher"),
+      supabase.from("enquiries").select("id", { count: "exact", head: true }).eq("institution_id", institutionId).in("status", ["new", "contacted", "application_started"]),
       supabase.from("finance_dashboard_summary").select("*").eq("institution_id", institutionId).maybeSingle(),
-      supabase.from("student_attendance_summary").select("attendance_pct").eq("institution_id", institutionId),
+      supabase.rpc("institution_attendance_pct", { p_institution_id: institutionId }),
     ]);
 
-  const pctRows = (attendanceRows as unknown as { attendance_pct: number }[]) || [];
-  const overallAttendancePct =
-    pctRows.length > 0
-      ? Math.round((pctRows.reduce((sum, r) => sum + (r.attendance_pct || 0), 0) / pctRows.length) * 10) / 10
-      : null;
+  const overallAttendancePct = attendancePct === null || attendancePct === undefined ? null : Number(attendancePct);
 
   return {
     totalStudents: totalStudents || 0,
@@ -58,81 +56,29 @@ export interface DashboardChartData {
   pieData: { name: string; value: number; color: string }[];
 }
 
+interface ChartRpcResult {
+  enrollments: { month: string; val: number }[] | null;
+  fees: { month: string; val: number }[] | null;
+  grades: { distinction: number; first_class: number; second_class: number; needs_improvement: number } | null;
+}
+
 export async function getDashboardChartData(institutionId: string): Promise<DashboardChartData> {
   const supabase = await createClient();
 
-  const [{ data: students }, { data: payments }, { data: marks }] = await Promise.all([
-    supabase
-      .from("students")
-      .select("created_at")
-      .eq("institution_id", institutionId)
-      .eq("status", "active"),
-    supabase
-      .from("payments")
-      .select("amount, paid_at")
-      .eq("institution_id", institutionId)
-      .eq("status", "completed"),
-    supabase
-      .from("student_marks")
-      .select("marks_obtained, exam_subject:exam_subjects(max_marks)")
-      .eq("institution_id", institutionId)
-      .not("marks_obtained", "is", null),
-  ]);
+  // One aggregated query in Postgres (audit P6) instead of downloading
+  // every student, payment and mark row and bucketing them in Node.
+  const { data } = await supabase.rpc("dashboard_chart_data", { p_institution_id: institutionId });
+  const r = (data as ChartRpcResult | null) ?? { enrollments: null, fees: null, grades: null };
 
-  const monthFmt = new Intl.DateTimeFormat("en-US", { month: "short" });
-  const now = new Date();
-
-  // Build last 6 months buckets
-  const last6Months: { key: string; label: string }[] = [];
-  for (let i = 5; i >= 0; i--) {
-    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-    last6Months.push({ key, label: monthFmt.format(d) });
-  }
-
-  // Cumulative active enrollments across last 6 months
-  const studentDates = ((students as { created_at: string }[] | null) || []).map((s) =>
-    s.created_at.slice(0, 7)
-  );
-  const enrollmentsData = last6Months.map(({ key, label }) => ({
-    name: label,
-    val: studentDates.filter((ym) => ym <= key).length,
-  }));
-
-  // Monthly fee payments across last 6 months
-  const feeByMonth = new Map<string, number>();
-  ((payments as { amount: number; paid_at: string }[] | null) || []).forEach((p) => {
-    if (!p.paid_at) return;
-    const ym = p.paid_at.slice(0, 7);
-    feeByMonth.set(ym, (feeByMonth.get(ym) || 0) + Number(p.amount || 0));
-  });
-  const feeTrendData = last6Months.map(({ key, label }) => ({
-    name: label,
-    val: Math.round(feeByMonth.get(key) || 0),
-  }));
-
-  // Exam grade distribution from real marks
-  let distinction = 0;
-  let firstClass = 0;
-  let secondClass = 0;
-  let needsImprovement = 0;
-
-  ((marks as unknown as Array<{ marks_obtained: number; exam_subject: { max_marks: number } | null }>) || []).forEach(
-    (m) => {
-      const max = m.exam_subject?.max_marks || 100;
-      const pct = max > 0 ? (m.marks_obtained / max) * 100 : 0;
-      if (pct >= 75) distinction++;
-      else if (pct >= 60) firstClass++;
-      else if (pct >= 45) secondClass++;
-      else needsImprovement++;
-    }
-  );
+  const enrollmentsData = (r.enrollments ?? []).map((e) => ({ name: e.month, val: Number(e.val) || 0 }));
+  const feeTrendData = (r.fees ?? []).map((f) => ({ name: f.month, val: Number(f.val) || 0 }));
+  const g = r.grades ?? { distinction: 0, first_class: 0, second_class: 0, needs_improvement: 0 };
 
   const pieData = [
-    { name: "Distinction", value: distinction, color: "#10b981" },
-    { name: "First Class", value: firstClass, color: "#3b82f6" },
-    { name: "Second Class", value: secondClass, color: "#f59e0b" },
-    { name: "Needs Improvement", value: needsImprovement, color: "#ef4444" },
+    { name: "Distinction", value: Number(g.distinction) || 0, color: "#10b981" },
+    { name: "First Class", value: Number(g.first_class) || 0, color: "#3b82f6" },
+    { name: "Second Class", value: Number(g.second_class) || 0, color: "#f59e0b" },
+    { name: "Needs Improvement", value: Number(g.needs_improvement) || 0, color: "#ef4444" },
   ].filter((d) => d.value > 0);
 
   return { enrollmentsData, feeTrendData, pieData };

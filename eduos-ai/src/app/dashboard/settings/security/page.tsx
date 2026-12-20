@@ -9,7 +9,7 @@ export const metadata = { title: "Security Settings | EduOS" };
 
 export default async function SecuritySettingsPage() {
   const session = await getSession();
-  if (!session) redirect("/login");
+  if (!session) redirect("/auth/signout?reason=inactive");
 
   try {
     await requireRole(["super_admin", "institution_owner", "admin", "principal"]);

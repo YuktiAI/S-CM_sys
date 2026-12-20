@@ -45,12 +45,20 @@ Deno.serve(async (req) => {
   // Simple shared-secret check so this can't be triggered by arbitrary
   // callers even if the URL leaks. Set INSIGHTS_FUNCTION_SECRET as an
   // Edge Function secret and pass it as a Bearer token from the cron job.
+  // Fail closed: without a configured secret nobody may trigger this job.
   const expectedSecret = Deno.env.get("INSIGHTS_FUNCTION_SECRET");
-  if (expectedSecret) {
-    const auth = req.headers.get("Authorization") || "";
-    if (auth !== `Bearer ${expectedSecret}`) {
-      return new Response("Unauthorized", { status: 401 });
-    }
+  if (!expectedSecret) {
+    return new Response("Function secret not configured", { status: 503 });
+  }
+  const provided = req.headers.get("Authorization") || "";
+  const expected = `Bearer ${expectedSecret}`;
+  const enc = new TextEncoder();
+  const a = enc.encode(provided);
+  const b = enc.encode(expected);
+  let diff = a.length ^ b.length;
+  for (let i = 0; i < Math.max(a.length, b.length); i++) diff |= (a[i] ?? 0) ^ (b[i] ?? 0);
+  if (diff !== 0) {
+    return new Response("Unauthorized", { status: 401 });
   }
 
   const supabase = createClient(

@@ -6,7 +6,7 @@ import { IndianRupee, Play, CheckCircle2, Clock, FileText } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { processPayroll } from "@/lib/actions/tasks-payroll";
+import { processPayroll } from "@/lib/actions/hr";
 
 interface PayrollRow {
   id: string;
@@ -53,7 +53,7 @@ export function PayrollClient({
       if (result.error) {
         setMessage(`❌ ${result.error}`);
       } else {
-        setMessage(`✅ Payroll processed for ${result.count} employees`);
+        setMessage(`✅ Payroll processed for ${result.count} employees${result.warning ? `. ⚠️ ${result.warning}` : ""}`);
         router.refresh();
       }
     });

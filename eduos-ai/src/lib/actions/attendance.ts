@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { requireRole, getCurrentContext } from "@/lib/auth-helpers";
 import { submitAttendanceSchema } from "@/lib/validations/attendance";
@@ -74,23 +75,23 @@ export async function submitAttendance(input: SubmitAttendanceInput) {
 
     if (upsertError) return { error: upsertError.message };
 
-    // Trigger workflow engine for each attendance entry asynchronously (fire-and-forget for now, but run on server)
-    // We dynamic import to avoid circular deps or heavy loads during normal actions
-    const { processEvent } = await import("@/lib/workflows/engine");
-    
-    // In a real highly-scaled system this would be a background queue. 
-    // We execute it synchronously but without failing the HTTP request on workflow failure.
-    for (const e of parsed.entries) {
-      if (e.status === "absent" || e.status === "late") {
-        processEvent({
-          type: "attendance_below_threshold",
-          institutionId,
-          entityType: "student",
-          entityId: e.studentId,
-          timestamp: new Date().toISOString(),
-          payload: { status: e.status, attendance_date: parsed.date },
-        }).catch(err => console.error("Workflow execution failed:", err));
-      }
+    // Run workflow automation after the response is sent. `after()` keeps the
+    // work alive on serverless hosts, unlike a floating promise.
+    const flagged = parsed.entries.filter((e) => e.status === "absent" || e.status === "late");
+    if (flagged.length) {
+      after(async () => {
+        const { processEvent } = await import("@/lib/workflows/engine");
+        for (const e of flagged) {
+          await processEvent({
+            type: "attendance_below_threshold",
+            institutionId,
+            entityType: "student",
+            entityId: e.studentId,
+            timestamp: new Date().toISOString(),
+            payload: { status: e.status, attendance_date: parsed.date },
+          }).catch((err) => console.error("Workflow execution failed:", err));
+        }
+      });
     }
 
     revalidatePath("/dashboard/attendance");

@@ -12,7 +12,7 @@ import { useRouter } from "next/navigation";
 export default function EmployeeBulkImportPage() {
   const [file, setFile] = useState<File | null>(null);
   const [loading, setLoading] = useState(false);
-  const [results, setResults] = useState<{ imported: number; errors: string[] } | null>(null);
+  const [results, setResults] = useState<{ imported: number; errors: string[]; credentials?: { label: string; login: string; password: string }[] } | null>(null);
   const router = useRouter();
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -46,7 +46,7 @@ export default function EmployeeBulkImportPage() {
           if (res.error) {
             setResults({ imported: 0, errors: [res.error] });
           } else {
-            setResults({ imported: res.imported || 0, errors: res.errors || [] });
+            setResults({ imported: res.imported || 0, errors: res.errors || [], credentials: res.credentials || [] });
           }
         } catch (err: any) {
           setResults({ imported: 0, errors: [err.message || "Parse failed"] });
@@ -119,6 +119,24 @@ export default function EmployeeBulkImportPage() {
             <p className="text-sm mb-4">
               Successfully imported <strong>{results.imported}</strong> employees.
             </p>
+            {results.credentials && results.credentials.length > 0 && (
+              <div className="mb-4 rounded-md border p-4 text-xs">
+                <p className="font-semibold mb-2">
+                  One-time passwords (shown once — copy and share privately; staff must change them at first sign-in):
+                </p>
+                <table className="w-full font-mono">
+                  <tbody>
+                    {results.credentials.map((c) => (
+                      <tr key={c.login}>
+                        <td className="pr-4">{c.label}</td>
+                        <td className="pr-4">{c.login}</td>
+                        <td>{c.password}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
             {results.errors.length > 0 && (
               <div className="bg-destructive/10 text-destructive p-4 rounded-md text-xs font-mono max-h-60 overflow-y-auto">
                 <p className="font-semibold mb-2">Errors ({results.errors.length}):</p>

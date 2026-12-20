@@ -3,7 +3,14 @@
 import { useState } from "react";
 import { Sparkles, X, MessageSquare, Maximize2, Minimize2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { AiChatPanel } from "@/components/ai/ai-chat-panel";
+import dynamic from "next/dynamic";
+
+// The chat panel (markdown renderer and all) is only downloaded once the
+// user opens the copilot, instead of on every dashboard page (audit P8).
+const AiChatPanel = dynamic(() => import("@/components/ai/ai-chat-panel").then((m) => m.AiChatPanel), {
+  ssr: false,
+  loading: () => <div className="flex-1 p-6 text-sm text-muted-foreground">Loading assistant…</div>,
+});
 import { cn } from "@/lib/utils";
 import type { AppUser, Institution } from "@/types/database";
 
@@ -16,12 +23,16 @@ export function AiCopilotFab({
 }) {
   const [isOpen, setIsOpen] = useState(false);
   const [isExpanded, setIsExpanded] = useState(false);
+  const [hasOpened, setHasOpened] = useState(false);
 
   return (
     <>
       {/* Floating Action Button */}
       <Button
-        onClick={() => setIsOpen(true)}
+        onClick={() => {
+          setIsOpen(true);
+          setHasOpened(true);
+        }}
         className={cn(
           "fixed bottom-6 right-6 h-14 w-14 rounded-full shadow-xl transition-all duration-300 z-[100]",
           "bg-gradient-to-br from-violet-600 to-purple-700 hover:from-violet-500 hover:to-purple-600",
@@ -70,7 +81,9 @@ export function AiCopilotFab({
 
         {/* Chat Interface */}
         <div className="flex-1 overflow-hidden relative bg-gray-50/50 flex flex-col">
-          <AiChatPanel institutionName={institution.name} userRole={user.role} userName={user.full_name} isFloating />
+          {hasOpened ? (
+            <AiChatPanel institutionName={institution.name} userRole={user.role} userName={user.full_name} isFloating />
+          ) : null}
         </div>
       </div>
 

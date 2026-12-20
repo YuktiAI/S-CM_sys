@@ -92,7 +92,6 @@ export interface Student {
   photo_url: string | null;
   status: "active" | "inactive" | "transferred" | "graduated" | "alumni";
   parent_phone?: string | null;
-  parent_pin?: string | null;
   created_at: string;
   updated_at: string;
 }

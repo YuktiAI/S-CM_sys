@@ -67,7 +67,11 @@ export function AddStudentForm({
   const [relationship, setRelationship] = useState("");
   const [parentPhone, setParentPhone] = useState("");
   const [parentEmail, setParentEmail] = useState("");
-  const [parentPin, setParentPin] = useState("1234");
+  const [createParentLogin, setCreateParentLogin] = useState(true);
+  const [issuedCredentials, setIssuedCredentials] = useState<{
+    studentId: string;
+    accounts: { label: string; login: string; password: string }[];
+  } | null>(null);
   const [occupation, setOccupation] = useState("");
   const [emergencyContact, setEmergencyContact] = useState("");
 
@@ -103,9 +107,6 @@ export function AddStudentForm({
       if (!relationship) return "Guardian Relationship is required.";
       if (!parentPhone.trim() || parentPhone.trim().length < 7) {
         return "Valid Guardian Mobile Phone (at least 7 digits) is required.";
-      }
-      if (parentPin && !/^\d{4}$/.test(parentPin.trim())) {
-        return "Parent Portal PIN must be exactly 4 digits.";
       }
     }
     if (currentStep === 3) {
@@ -167,7 +168,7 @@ export function AddStudentForm({
       formData.set("relationship", relationship);
       formData.set("parent_phone", parentPhone.trim());
       if (parentEmail.trim()) formData.set("parent_email", parentEmail.trim());
-      if (parentPin.trim()) formData.set("parent_pin", parentPin.trim());
+      if (createParentLogin) formData.set("create_parent_login", "1");
       if (occupation.trim()) formData.set("occupation", occupation.trim());
       if (emergencyContact.trim()) formData.set("emergency_contact", emergencyContact.trim());
 
@@ -188,6 +189,10 @@ export function AddStudentForm({
       if (res.error) {
         setError(res.error);
         setLoading(false);
+      } else if (res.studentId && res.credentials?.length) {
+        // Show the one-time passwords once; they are not stored anywhere.
+        setIssuedCredentials({ studentId: res.studentId, accounts: res.credentials });
+        setLoading(false);
       } else {
         router.push(`/dashboard/students/${res.studentId}`);
       }
@@ -204,6 +209,31 @@ export function AddStudentForm({
     { id: 4, title: "Documents", icon: FileText, desc: "Uploads & notes" },
     { id: 5, title: "Review", icon: FileCheck, desc: "Final approval" },
   ];
+
+  if (issuedCredentials) {
+    return (
+      <Card className="mx-auto w-full max-w-2xl">
+        <CardHeader>
+          <CardTitle>Student enrolled</CardTitle>
+          <CardDescription>
+            Share these one-time passwords privately. They are shown only once and must be changed at first sign-in.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          {issuedCredentials.accounts.map((a) => (
+            <div key={a.login} className="rounded-xl border border-slate-200 bg-slate-50/60 p-3 text-sm">
+              <p className="font-semibold text-slate-900">{a.label}</p>
+              <p className="text-slate-600">Login: <span className="font-mono">{a.login}</span></p>
+              <p className="text-slate-600">Temporary password: <span className="font-mono">{a.password}</span></p>
+            </div>
+          ))}
+          <Button onClick={() => router.push(`/dashboard/students/${issuedCredentials.studentId}`)}>
+            Continue to student profile
+          </Button>
+        </CardContent>
+      </Card>
+    );
+  }
 
   return (
     <div className="w-full">
@@ -425,14 +455,16 @@ export function AddStudentForm({
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <Label htmlFor="parent_pin">Parent Portal PIN (4 digits)</Label>
-                  <Input
-                    id="parent_pin"
-                    maxLength={4}
-                    value={parentPin}
-                    onChange={(e) => setParentPin(e.target.value)}
-                    placeholder="1234"
-                  />
+                  <Label htmlFor="create_parent_login">Parent Portal Login</Label>
+                  <label className="flex h-10 items-center gap-2 text-sm text-slate-700">
+                    <input
+                      id="create_parent_login"
+                      type="checkbox"
+                      checked={createParentLogin}
+                      onChange={(e) => setCreateParentLogin(e.target.checked)}
+                    />
+                    Create a login (a one-time password is shown after saving)
+                  </label>
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="parent_email">Email Address</Label>
@@ -711,7 +743,7 @@ export function AddStudentForm({
                     {parentName} (<span className="capitalize">{relationship}</span>)
                   </p>
                   <p className="text-slate-600">Phone: {parentPhone}</p>
-                  <p className="text-slate-600">Parent Portal PIN: {parentPin || "Not set"}</p>
+                  <p className="text-slate-600">Parent Portal Login: {createParentLogin ? "Will be created" : "Not created"}</p>
                   {parentEmail ? <p className="text-slate-600">Email: {parentEmail}</p> : null}
                 </div>
 

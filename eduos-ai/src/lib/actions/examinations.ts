@@ -1,8 +1,10 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { sessionWithRole, ROLE_GROUPS } from "@/lib/auth-helpers";
 import { createClient } from "@/lib/supabase/server";
 import { getSession } from "@/lib/data/session";
+import { requireRole } from "@/lib/auth-helpers";
 
 interface SubmitMarksInput {
   examId: string;
@@ -12,39 +14,65 @@ interface SubmitMarksInput {
   entries: { studentId: string; marksObtained: number | null; status: "evaluated" | "absent" }[];
 }
 
+const MARKS_ROLES = ["super_admin", "institution_owner", "principal", "admin", "hod", "teacher"];
+
 export async function submitMarks(input: SubmitMarksInput) {
-  const session = await getSession();
-  if (!session) return { error: "Not authenticated" };
+  try {
+    const session = await requireRole(MARKS_ROLES);
+    const institutionId = session.institution.id;
+    const supabase = await createClient();
 
-  const supabase = await createClient();
+    // Max/pass marks come from the database, never from the browser.
+    const { data: examSubject } = await supabase
+      .from("exam_subjects")
+      .select("id, exam_id, max_marks")
+      .eq("id", input.examSubjectId)
+      .eq("institution_id", institutionId)
+      .maybeSingle();
+    if (!examSubject || examSubject.exam_id !== input.examId) return { error: "Exam subject not found." };
+    const maxMarks = Number(examSubject.max_marks);
 
-  const rows = input.entries.map((e) => ({
-    institution_id: session.institution.id,
-    student_id: e.studentId,
-    exam_subject_id: input.examSubjectId,
-    marks_obtained: e.status === "absent" ? null : e.marksObtained,
-    grade:
-      e.status === "absent" || e.marksObtained === null
-        ? null
-        : gradeFor(e.marksObtained, input.maxMarks),
-    status: e.status,
-    entered_by: session.appUser.id,
-  }));
+    if (!Array.isArray(input.entries) || input.entries.length === 0) return { error: "No marks to save." };
+    for (const e of input.entries) {
+      if (e.status !== "absent" && e.status !== "evaluated") return { error: "Invalid status." };
+      if (e.status === "evaluated" && e.marksObtained !== null) {
+        const m = Number(e.marksObtained);
+        if (!Number.isFinite(m) || m < 0 || m > maxMarks) {
+          return { error: `Marks must be between 0 and ${maxMarks}.` };
+        }
+      }
+    }
 
-  const { error } = await supabase
-    .from("student_marks")
-    .upsert(rows, { onConflict: "student_id,exam_subject_id" });
+    const rows = input.entries.map((e) => ({
+      institution_id: institutionId,
+      student_id: e.studentId,
+      exam_subject_id: input.examSubjectId,
+      marks_obtained: e.status === "absent" ? null : e.marksObtained,
+      grade:
+        e.status === "absent" || e.marksObtained === null
+          ? null
+          : gradeFor(Number(e.marksObtained), maxMarks),
+      status: e.status,
+      entered_by: session.appUser.id,
+    }));
 
-  if (error) return { error: error.message };
+    const { error } = await supabase
+      .from("student_marks")
+      .upsert(rows, { onConflict: "student_id,exam_subject_id" });
 
-  revalidatePath(`/dashboard/examinations/${input.examId}`);
-  return { success: true };
+    if (error) return { error: error.message };
+
+    revalidatePath(`/dashboard/examinations/${input.examId}`);
+    return { success: true };
+  } catch (error: unknown) {
+    return { error: error instanceof Error ? error.message : "Failed to save marks." };
+  }
 }
 
 export async function createExam(formData: FormData) {
   try {
-    const session = await getSession();
-    if (!session) return { error: "Not authenticated" };
+    const session = await sessionWithRole(ROLE_GROUPS.academic);
+    if (!session) return { error: "You do not have permission for this action." };
 
     const name = String(formData.get("name") || "").trim();
     const examType = String(formData.get("exam_type") || "unit_test");
@@ -98,8 +126,8 @@ function gradeFor(marks: number, maxMarks: number): string {
 
 export async function updateExam(examId: string, formData: FormData) {
   try {
-    const session = await getSession();
-    if (!session) return { error: "Not authenticated" };
+    const session = await sessionWithRole(ROLE_GROUPS.academic);
+    if (!session) return { error: "You do not have permission for this action." };
 
     const supabase = await createClient();
     const { error } = await supabase
@@ -125,8 +153,8 @@ export async function updateExam(examId: string, formData: FormData) {
 
 export async function deleteExam(examId: string) {
   try {
-    const session = await getSession();
-    if (!session) return { error: "Not authenticated" };
+    const session = await sessionWithRole(ROLE_GROUPS.academic);
+    if (!session) return { error: "You do not have permission for this action." };
 
     const supabase = await createClient();
     // Delete marks first (cascade may handle this, but explicit is safer)

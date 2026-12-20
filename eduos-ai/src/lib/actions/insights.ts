@@ -9,6 +9,9 @@ import { getDashboardStats } from "@/lib/data/dashboard";
 export async function generateBoardReport() {
   const session = await getSession();
   if (!session) return { error: "Not authenticated" };
+  if (!["super_admin", "institution_owner", "principal", "admin"].includes(session.appUser.role)) {
+    return { error: "Only school leadership can generate the board report." };
+  }
 
   const supabase = await createClient();
   const stats = await getDashboardStats(session.institution.id);

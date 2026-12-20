@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { sessionWithRole, ROLE_GROUPS } from "@/lib/auth-helpers";
 import { createClient } from "@/lib/supabase/server";
 import { getSession } from "@/lib/data/session";
 
@@ -14,8 +15,8 @@ interface AssignSlotInput {
 }
 
 export async function assignTimetableSlot(input: AssignSlotInput) {
-  const session = await getSession();
-  if (!session) return { error: "Not authenticated" };
+  const session = await sessionWithRole(ROLE_GROUPS.timetable);
+  if (!session) return { error: "You do not have permission for this action." };
 
   const supabase = await createClient();
 
@@ -52,8 +53,8 @@ export async function assignTimetableSlot(input: AssignSlotInput) {
 }
 
 export async function clearTimetableSlot(sectionId: string, timeSlotId: string, academicYearId: string) {
-  const session = await getSession();
-  if (!session) return { error: "Not authenticated" };
+  const session = await sessionWithRole(ROLE_GROUPS.timetable);
+  if (!session) return { error: "You do not have permission for this action." };
 
   const supabase = await createClient();
   const { error } = await supabase

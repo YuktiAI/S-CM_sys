@@ -1,13 +1,14 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { sessionWithRole, ROLE_GROUPS } from "@/lib/auth-helpers";
 import { createClient } from "@/lib/supabase/server";
 import { getSession } from "@/lib/data/session";
 import { requireRole, getCurrentContext } from "@/lib/auth-helpers";
 
 export async function issueBook(formData: FormData) {
-  const session = await getSession();
-  if (!session) return { error: "Not authenticated" };
+  const session = await sessionWithRole(ROLE_GROUPS.library);
+  if (!session) return { error: "You do not have permission for this action." };
 
   const bookId = String(formData.get("bookId"));
   const studentId = String(formData.get("studentId"));
@@ -40,8 +41,8 @@ export async function issueBook(formData: FormData) {
 }
 
 export async function returnBook(issueId: string) {
-  const session = await getSession();
-  if (!session) return { error: "Not authenticated" };
+  const session = await sessionWithRole(ROLE_GROUPS.library);
+  if (!session) return { error: "You do not have permission for this action." };
 
   const supabase = await createClient();
   const { error } = await supabase

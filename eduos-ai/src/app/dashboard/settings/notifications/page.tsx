@@ -9,7 +9,7 @@ export const metadata = { title: "Notifications | EduOS Settings" };
 
 export default async function NotificationsSettingsPage() {
   const session = await getSession();
-  if (!session) redirect("/login");
+  if (!session) redirect("/auth/signout?reason=inactive");
 
   try {
     await requireRole(["super_admin", "institution_owner", "admin", "principal"]);

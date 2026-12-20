@@ -2,6 +2,11 @@ import { NextRequest, NextResponse } from "next/server";
 import { GoogleGenerativeAI } from "@google/generative-ai";
 import { createClient } from "@/lib/supabase/server";
 
+const MAX_REQUESTS_PER_DAY = 50;
+const MAX_HISTORY_MESSAGES = 12;
+const MAX_MESSAGE_CHARS = 4000;
+const SCHOOL_WIDE_CONTEXT_ROLES = ["super_admin", "institution_owner", "principal", "admin", "accountant", "hod"];
+
 // Pull live institution context to ground Gemini's responses
 async function getInstitutionContext(institutionId: string) {
   const supabase = await createClient();
@@ -16,14 +21,11 @@ async function getInstitutionContext(institutionId: string) {
     supabase.from("students").select("*", { count: "exact", head: true }).eq("institution_id", institutionId).eq("status", "active"),
     supabase.from("app_users").select("*", { count: "exact", head: true }).eq("institution_id", institutionId).in("role", ["teacher", "hod"]),
     supabase.from("ai_insights").select("title,description,severity").eq("institution_id", institutionId).eq("is_resolved", false).order("generated_at", { ascending: false }).limit(5),
-    supabase.from("student_attendance_summary").select("attendance_pct").eq("institution_id", institutionId),
+    supabase.rpc("institution_attendance_pct", { p_institution_id: institutionId }),
     supabase.from("finance_dashboard_summary").select("*").eq("institution_id", institutionId).maybeSingle(),
   ]);
 
-  const attRows = (attendance as { attendance_pct: number }[] | null) || [];
-  const avgAtt = attRows.length
-    ? Math.round(attRows.reduce((s, r) => s + (r.attendance_pct || 0), 0) / attRows.length)
-    : null;
+  const avgAtt = attendance === null || attendance === undefined ? null : Math.round(Number(attendance));
 
   const fin = finance as { total_collected?: number; total_pending?: number } | null;
 
@@ -101,44 +103,18 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "No institution found" }, { status: 403 });
     }
 
-    // Rate Limiting Check
-    const RATE_LIMIT_WINDOW_HOURS = 24;
-    const MAX_REQUESTS = 50;
-    
-    const { data: limitData } = await supabase
-      .from("api_rate_limits")
-      .select("*")
-      .eq("user_id", user.id)
-      .eq("endpoint", "/api/ai/chat")
-      .single();
-
-    if (limitData) {
-      const windowStart = new Date(limitData.window_start);
-      const hoursSinceStart = (Date.now() - windowStart.getTime()) / (1000 * 60 * 60);
-
-      if (hoursSinceStart > RATE_LIMIT_WINDOW_HOURS) {
-        await supabase
-          .from("api_rate_limits")
-          .update({ request_count: 1, window_start: new Date().toISOString() })
-          .eq("id", limitData.id);
-      } else {
-        if (limitData.request_count >= MAX_REQUESTS) {
-          return NextResponse.json(
-            { error: "Rate limit exceeded. Please try again tomorrow." },
-            { status: 429 }
-          );
-        }
-        await supabase
-          .from("api_rate_limits")
-          .update({ request_count: limitData.request_count + 1 })
-          .eq("id", limitData.id);
-      }
-    } else {
-      await supabase.from("api_rate_limits").insert({
-        user_id: user.id,
-        endpoint: "/api/ai/chat",
-        request_count: 1,
-      });
+    // Atomic, server-managed rate limit (users can no longer reset their own counter).
+    const { data: allowed, error: limitError } = await supabase.rpc("consume_rate_limit", {
+      p_endpoint: "/api/ai/chat",
+      p_max_requests: MAX_REQUESTS_PER_DAY,
+      p_window_hours: 24,
+    });
+    if (limitError) {
+      console.error("[AI Chat] rate limit check failed", limitError.message);
+      return NextResponse.json({ error: "AI assistant is temporarily unavailable." }, { status: 503 });
+    }
+    if (!allowed) {
+      return NextResponse.json({ error: "Rate limit exceeded. Please try again tomorrow." }, { status: 429 });
     }
 
     const { messages, institutionName } = await req.json() as {
@@ -146,8 +122,16 @@ export async function POST(req: NextRequest) {
       institutionName: string;
     };
 
-    if (!messages?.length) {
+    if (!Array.isArray(messages) || !messages.length) {
       return NextResponse.json({ error: "No messages provided" }, { status: 400 });
+    }
+    // Bound cost: keep the last N turns and cap each message's length.
+    const trimmed = messages.slice(-MAX_HISTORY_MESSAGES).map((m) => ({
+      role: m.role === "model" ? ("model" as const) : ("user" as const),
+      parts: [{ text: String(m.parts?.[0]?.text ?? "").slice(0, MAX_MESSAGE_CHARS) }],
+    }));
+    if (!trimmed[trimmed.length - 1].parts[0].text.trim()) {
+      return NextResponse.json({ error: "Empty message" }, { status: 400 });
     }
 
     const apiKey = process.env.GEMINI_API_KEY;
@@ -155,11 +139,17 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "GEMINI_API_KEY not configured in .env.local" }, { status: 503 });
     }
 
-    // Fetch live context
-    const ctx = await getInstitutionContext(appUser.institution_id);
+    // Only leadership and finance roles get school-wide figures in the prompt.
+    const ctx = SCHOOL_WIDE_CONTEXT_ROLES.includes(appUser.role)
+      ? await getInstitutionContext(appUser.institution_id)
+      : null;
 
-    const contextBlock = `
-LIVE INSTITUTION DATA for "${institutionName}":
+    const safeInstitutionName = String(institutionName || "").slice(0, 120).replace(/["`]/g, "");
+    const contextBlock = ctx === null
+      ? `You are speaking with a ${appUser.role}. Do not reveal or guess school-wide financial or attendance figures.
+Today's date: ${new Date().toLocaleDateString("en-IN", { weekday: "long", year: "numeric", month: "long", day: "numeric" })}`
+      : `
+LIVE INSTITUTION DATA for "${safeInstitutionName}":
 - Active Students: ${ctx.totalStudents}
 - Teaching Faculty: ${ctx.totalFaculty}
 - Average Attendance: ${ctx.avgAttendancePct !== null ? `${ctx.avgAttendancePct}%` : "No data"}
@@ -180,8 +170,8 @@ Today's date: ${new Date().toLocaleDateString("en-IN", { weekday: "long", year: 
     });
 
     // Build history (all but the last user message)
-    const history = messages.slice(0, -1);
-    const lastMessage = messages[messages.length - 1];
+    const history = trimmed.slice(0, -1);
+    const lastMessage = trimmed[trimmed.length - 1];
 
     const chat = model.startChat({ history });
     const result = await chat.sendMessage(lastMessage.parts[0].text);
@@ -190,7 +180,6 @@ Today's date: ${new Date().toLocaleDateString("en-IN", { weekday: "long", year: 
     return NextResponse.json({ text });
   } catch (err) {
     console.error("[AI Chat]", err);
-    const message = err instanceof Error ? err.message : "Unknown error";
-    return NextResponse.json({ error: message }, { status: 500 });
+    return NextResponse.json({ error: "The AI assistant could not answer right now. Please try again." }, { status: 500 });
   }
 }

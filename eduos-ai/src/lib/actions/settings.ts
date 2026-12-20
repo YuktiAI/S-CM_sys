@@ -1,77 +1,52 @@
 "use server";
 
-import { randomBytes } from "crypto";
+import { createHash, randomBytes } from "crypto";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
-import { createAdminClient } from "@/lib/supabase/admin";
 import { requireRole, getCurrentContext } from "@/lib/auth-helpers";
 
 async function mergeInstitutionBranding(institutionId: string, patch: Record<string, unknown>) {
-  // Uses admin client after RBAC check because institutions RLS update policy restricts to institution_owner/super_admin
-  const admin = createAdminClient();
-  const { error: rpcError } = await admin.rpc("merge_institution_branding", {
+  // The RPC itself checks that the caller belongs to this institution and
+  // has an admin role (migration 0022), so the user-scoped client is enough.
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("merge_institution_branding", {
     p_institution_id: institutionId,
     p_patch: patch,
   });
-  if (!rpcError) return null;
-
-  // Fallback if migration 0021 has not been applied yet
-  const { data: inst } = await admin
-    .from("institutions")
-    .select("branding")
-    .eq("id", institutionId)
-    .single();
-
-  const existing = (inst?.branding as Record<string, unknown> | null) || {};
-  const { error } = await admin
-    .from("institutions")
-    .update({ branding: { ...existing, ...patch } })
-    .eq("id", institutionId);
-
   return error;
 }
 
+const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
+
 export async function updateInstitutionProfile(formData: FormData) {
   try {
-    const { institutionId } = await getCurrentContext();
-    await requireRole(["super_admin", "institution_owner", "admin"]);
+    await requireRole(["super_admin", "institution_owner", "principal", "admin"]);
 
-    const name = String(formData.get("name") || "").trim();
+    const field = (key: string, max = 200) => String(formData.get(key) || "").trim().slice(0, max);
+    const name = field("name");
     if (!name) return { error: "Institution name is required." };
 
-    const email = formData.get("email") ? String(formData.get("email")) : null;
-    const phone = formData.get("phone") ? String(formData.get("phone")) : null;
-    const website = formData.get("website") ? String(formData.get("website")) : null;
-    const address = formData.get("address") ? String(formData.get("address")) : null;
-    const tagline = formData.get("tagline") ? String(formData.get("tagline")) : null;
-    const logo_url = formData.get("logo_url") ? String(formData.get("logo_url")) : null;
-    const primary_color = formData.get("primary_color") ? String(formData.get("primary_color")) : null;
+    const website = field("website");
+    if (website && !/^https?:\/\//i.test(website)) return { error: "Website must start with http:// or https://" };
+    const logoUrl = field("logo_url", 500);
+    if (logoUrl && !/^(https:\/\/|\/)/i.test(logoUrl)) return { error: "Logo URL must be an https link." };
+    const primaryColor = field("primary_color", 7);
+    if (primaryColor && !HEX_COLOR.test(primaryColor)) return { error: "Colour must look like #1e3a8a." };
+    const tagline = field("tagline", 160);
 
     const supabase = await createClient();
-    const { data: existingInst } = await supabase
-      .from("institutions")
-      .select("branding")
-      .eq("id", institutionId)
-      .single();
-
-    const existingBranding = (existingInst?.branding as Record<string, unknown> | null) || {};
-
-    const { error } = await supabase
-      .from("institutions")
-      .update({
-        name,
-        email,
-        phone,
-        website,
-        address,
-        branding: {
-          ...existingBranding,
-          ...(tagline ? { tagline } : {}),
-          ...(logo_url ? { logo: logo_url } : {}),
-          ...(primary_color ? { primary_color } : {}),
-        },
-      })
-      .eq("id", institutionId);
+    const { error } = await supabase.rpc("update_institution_profile", {
+      p_name: name,
+      p_email: field("email"),
+      p_phone: field("phone", 30),
+      p_website: website,
+      p_address: field("address", 500),
+      p_branding_patch: {
+        ...(tagline ? { tagline } : {}),
+        ...(logoUrl ? { logo: logoUrl } : {}),
+        ...(primaryColor ? { primary_color: primaryColor } : {}),
+      },
+    });
 
     if (error) return { error: error.message };
 
@@ -123,6 +98,8 @@ export async function regenerateInstitutionApiKey() {
     const maskedKey = `sk_live_${rawSecret.slice(0, 4)}************${rawSecret.slice(-4)}`;
 
     const error = await mergeInstitutionBranding(institutionId, {
+      // Only a SHA-256 hash is stored; the full key is shown once to the admin.
+      api_key_hash: createHash("sha256").update(fullKey).digest("hex"),
       api_key_masked: maskedKey,
       api_key_rotated_at: new Date().toISOString(),
     });

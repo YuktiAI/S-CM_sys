@@ -1,12 +1,13 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { sessionWithRole, ROLE_GROUPS } from "@/lib/auth-helpers";
 import { createClient } from "@/lib/supabase/server";
 import { getSession } from "@/lib/data/session";
 
 export async function createTask(formData: FormData) {
-  const session = await getSession();
-  if (!session) return { error: "Not authenticated" };
+  const session = await sessionWithRole(ROLE_GROUPS.staff);
+  if (!session) return { error: "You do not have permission for this action." };
 
   const supabase = await createClient();
   const { error } = await supabase.from("tasks").insert({
@@ -27,8 +28,8 @@ export async function createTask(formData: FormData) {
 }
 
 export async function updateTaskStatus(id: string, status: string) {
-  const session = await getSession();
-  if (!session) return { error: "Not authenticated" };
+  const session = await sessionWithRole(ROLE_GROUPS.staff);
+  if (!session) return { error: "You do not have permission for this action." };
 
   const supabase = await createClient();
   const update: Record<string, unknown> = { status, updated_at: new Date().toISOString() };
@@ -46,8 +47,8 @@ export async function updateTaskStatus(id: string, status: string) {
 }
 
 export async function deleteTask(id: string) {
-  const session = await getSession();
-  if (!session) return { error: "Not authenticated" };
+  const session = await sessionWithRole(ROLE_GROUPS.staff);
+  if (!session) return { error: "You do not have permission for this action." };
 
   const supabase = await createClient();
   const { error } = await supabase
@@ -61,53 +62,9 @@ export async function deleteTask(id: string) {
   return { success: true };
 }
 
-export async function processPayroll(month: string) {
-  const session = await getSession();
-  if (!session) return { error: "Not authenticated" };
-
-  const supabase = await createClient();
-
-  // Get all active employees with their salary structures
-  const { data: employees } = await supabase
-    .from("employees")
-    .select("id, salary_structures(*)")
-    .eq("institution_id", session.institution.id)
-    .eq("status", "active");
-
-  if (!employees?.length) return { error: "No active employees found" };
-
-  const rows = employees
-    .map((emp) => {
-      const structs = (emp as unknown as { salary_structures: { basic_salary: number; allowances: number; deductions: number }[] }).salary_structures;
-      if (!structs?.length) return null;
-      // Use the most recent salary structure
-      const latest = structs[structs.length - 1];
-      return {
-        institution_id: session.institution.id,
-        employee_id: emp.id,
-        month,
-        gross_salary: latest.basic_salary + latest.allowances,
-        deductions: latest.deductions,
-        status: "processed",
-        processed_at: new Date().toISOString(),
-      };
-    })
-    .filter(Boolean);
-
-  if (!rows.length) return { error: "No salary structures found for active employees" };
-
-  const { error } = await supabase
-    .from("payrolls")
-    .upsert(rows as object[], { onConflict: "employee_id,month" });
-
-  if (error) return { error: error.message };
-  revalidatePath("/dashboard/hr/payroll");
-  return { success: true, count: rows.length };
-}
-
 export async function assignStudentToRoute(formData: FormData) {
-  const session = await getSession();
-  if (!session) return { error: "Not authenticated" };
+  const session = await sessionWithRole(ROLE_GROUPS.transport);
+  if (!session) return { error: "You do not have permission for this action." };
 
   const supabase = await createClient();
   const { error } = await supabase.from("student_transport").upsert(
@@ -126,8 +83,8 @@ export async function assignStudentToRoute(formData: FormData) {
 }
 
 export async function allocateBed(formData: FormData) {
-  const session = await getSession();
-  if (!session) return { error: "Not authenticated" };
+  const session = await sessionWithRole(ROLE_GROUPS.hostel);
+  if (!session) return { error: "You do not have permission for this action." };
 
   const studentId = formData.get("student_id") as string;
   const roomId = formData.get("room_id") as string;
@@ -201,8 +158,8 @@ export async function allocateBed(formData: FormData) {
 }
 
 export async function vacateBed(allocationId: string) {
-  const session = await getSession();
-  if (!session) return { error: "Not authenticated" };
+  const session = await sessionWithRole(ROLE_GROUPS.hostel);
+  if (!session) return { error: "You do not have permission for this action." };
 
   const supabase = await createClient();
   const { error } = await supabase
@@ -220,8 +177,8 @@ export async function vacateBed(allocationId: string) {
 }
 
 export async function createHostel(formData: FormData) {
-  const session = await getSession();
-  if (!session) return { error: "Not authenticated" };
+  const session = await sessionWithRole(ROLE_GROUPS.hostel);
+  if (!session) return { error: "You do not have permission for this action." };
 
   const name = String(formData.get("name") || "").trim();
   const genderType = String(formData.get("gender_type") || "mixed");
@@ -240,8 +197,8 @@ export async function createHostel(formData: FormData) {
 }
 
 export async function createHostelRoom(formData: FormData) {
-  const session = await getSession();
-  if (!session) return { error: "Not authenticated" };
+  const session = await sessionWithRole(ROLE_GROUPS.hostel);
+  if (!session) return { error: "You do not have permission for this action." };
 
   const hostelId = String(formData.get("hostel_id") || "");
   const roomNumber = String(formData.get("room_number") || "").trim();
@@ -262,8 +219,8 @@ export async function createHostelRoom(formData: FormData) {
 }
 
 export async function createRoute(formData: FormData) {
-  const session = await getSession();
-  if (!session) return { error: "Not authenticated" };
+  const session = await sessionWithRole(ROLE_GROUPS.transport);
+  if (!session) return { error: "You do not have permission for this action." };
 
   const name = String(formData.get("name") || "").trim();
   const code = String(formData.get("code") || "").trim();
@@ -282,8 +239,8 @@ export async function createRoute(formData: FormData) {
 }
 
 export async function createVehicle(formData: FormData) {
-  const session = await getSession();
-  if (!session) return { error: "Not authenticated" };
+  const session = await sessionWithRole(ROLE_GROUPS.transport);
+  if (!session) return { error: "You do not have permission for this action." };
 
   const registrationNumber = String(formData.get("registration_number") || "").trim();
   const vehicleType = String(formData.get("vehicle_type") || "bus");
@@ -306,8 +263,8 @@ export async function createVehicle(formData: FormData) {
 }
 
 export async function createDriver(formData: FormData) {
-  const session = await getSession();
-  if (!session) return { error: "Not authenticated" };
+  const session = await sessionWithRole(ROLE_GROUPS.transport);
+  if (!session) return { error: "You do not have permission for this action." };
 
   const fullName = String(formData.get("full_name") || "").trim();
   const licenseNumber = String(formData.get("license_number") || "").trim() || null;

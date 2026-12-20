@@ -9,7 +9,7 @@ export const metadata = { title: "Institution Profile | EduOS Settings" };
 
 export default async function InstitutionProfilePage() {
   const session = await getSession();
-  if (!session) redirect("/login");
+  if (!session) redirect("/auth/signout?reason=inactive");
 
   try {
     await requireRole(["super_admin", "institution_owner", "admin"]);

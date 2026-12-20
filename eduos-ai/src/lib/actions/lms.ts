@@ -197,38 +197,60 @@ export async function createAssignment(formData: FormData) {
 export async function submitAssignment(assignmentId: string, formData: FormData) {
   try {
     const { user, institutionId } = await getCurrentContext();
+    if (user.role !== "student") return { error: "Only students can submit assignments." };
 
-    const submissionText = String(formData.get("submission_text") || "").trim();
+    const submissionText = String(formData.get("submission_text") || "").trim().slice(0, 20000);
     const fileUrl = formData.get("file_url") ? String(formData.get("file_url")).trim() : null;
 
     if (!submissionText) return { error: "Submission text is required." };
+    if (fileUrl && !/^(https:\/\/|\/api\/files\/)/.test(fileUrl)) {
+      return { error: "Attachment must be an https link or an uploaded file." };
+    }
 
     const supabase = await createClient();
 
-    // Check assignment exists and is published
+    // The submission references students.id, not the login id.
+    const { data: student } = await supabase
+      .from("students")
+      .select("id")
+      .eq("user_id", user.id)
+      .eq("institution_id", institutionId)
+      .maybeSingle();
+    if (!student) return { error: "No student record is linked to your account." };
+
+    // RLS only returns assignments of published courses in this institution.
     const { data: assignment } = await supabase
       .from("assignments")
-      .select("id, course_id, due_date")
+      .select("id, due_date, course:courses(institution_id, status)")
       .eq("id", assignmentId)
-      .single();
+      .maybeSingle();
 
-    if (!assignment) return { error: "Assignment not found." };
+    const course = (assignment as unknown as { course: { institution_id: string; status: string } | null } | null)?.course;
+    if (!assignment || course?.institution_id !== institutionId || course?.status !== "published") {
+      return { error: "Assignment not found." };
+    }
+    if (assignment.due_date && new Date(assignment.due_date as string) < new Date()) {
+      return { error: "The due date for this assignment has passed." };
+    }
 
     const content = fileUrl ? `${submissionText}\n\nAttachment: ${fileUrl}` : submissionText;
 
-    const { error } = await supabase.from("assignment_submissions").upsert({
-      assignment_id: assignmentId,
-      student_id: user.id,
-      content,
-      submitted_at: new Date().toISOString(),
-      status: "submitted",
-    }, { onConflict: "assignment_id,student_id" });
+    const { error } = await supabase.from("assignment_submissions").upsert(
+      {
+        assignment_id: assignmentId,
+        student_id: student.id,
+        content,
+        submitted_at: new Date().toISOString(),
+        status: "submitted",
+      },
+      { onConflict: "assignment_id,student_id" }
+    );
 
     if (error) return { error: error.message };
 
     revalidatePath("/dashboard/lms/assignments");
     return { success: true };
-  } catch (error: any) {
-    return { error: error.message };
+  } catch (error: unknown) {
+    return { error: error instanceof Error ? error.message : "Submission failed." };
   }
 }

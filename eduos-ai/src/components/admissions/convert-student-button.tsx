@@ -17,6 +17,13 @@ export function ConvertStudentButton({ enquiryId }: { enquiryId: string }) {
       alert(res.error);
       setLoading(false);
     } else {
+      if (res.credentials?.length) {
+        // Shown once; the student must change it at first sign-in.
+        alert(
+          "Student enrolled. Share these one-time credentials privately:\n\n" +
+            res.credentials.map((c) => `${c.label}\nLogin: ${c.login}\nTemporary password: ${c.password}`).join("\n\n")
+        );
+      }
       router.push(`/dashboard/students/${res.studentId}`);
     }
   }

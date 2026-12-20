@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Loader2, UploadCloud, X, File as FileIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useSession } from "@/lib/session-context";
 
 interface FileUploadProps {
   onUploadSuccess: (url: string) => void;
@@ -29,6 +30,7 @@ export function FileUpload({
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const supabase = createClient();
+  const { institution } = useSession();
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -43,9 +45,12 @@ export function FileUpload({
     setError(null);
 
     try {
-      const fileExt = file.name.split('.').pop();
-      const fileName = `${Math.random().toString(36).substring(2, 15)}_${Date.now()}.${fileExt}`;
-      const filePath = `${folder}/${fileName}`;
+      const fileExt = (file.name.split('.').pop() || "bin").toLowerCase().replace(/[^a-z0-9]/g, "");
+      const safeFolder = folder.replace(/[^a-zA-Z0-9/_-]/g, "").replace(/\.\./g, "");
+      const fileName = `${crypto.randomUUID()}.${fileExt}`;
+      // Private bucket: files live under the institution's own folder and are
+      // served through /api/files, which checks access and signs a short URL.
+      const filePath = `${institution.id}/${safeFolder}/${fileName}`;
 
       const { error: uploadError } = await supabase.storage
         .from("eduos_documents")
@@ -53,10 +58,9 @@ export function FileUpload({
 
       if (uploadError) throw uploadError;
 
-      const { data } = supabase.storage.from("eduos_documents").getPublicUrl(filePath);
-      
-      setPreviewUrl(data.publicUrl);
-      onUploadSuccess(data.publicUrl);
+      const fileUrl = `/api/files/${filePath}`;
+      setPreviewUrl(fileUrl);
+      onUploadSuccess(fileUrl);
     } catch (err: any) {
       console.error("Upload failed", err);
       setError(err.message || "Failed to upload file");

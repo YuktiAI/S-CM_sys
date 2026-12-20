@@ -4,6 +4,7 @@ import { z } from "zod";
 import { redirect } from "next/navigation";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
+import { isLockedOut, recordFailure } from "@/lib/security/throttle";
 
 const onboardingSchema = z.object({
   institutionName: z.string().trim().min(2, "Institution name is required"),
@@ -11,7 +12,11 @@ const onboardingSchema = z.object({
   campusName: z.string().trim().min(2, "Campus name is required"),
   fullName: z.string().trim().min(2, "Your full name is required"),
   email: z.string().trim().email("Valid email is required"),
-  password: z.string().min(6, "Password must be at least 6 characters"),
+  password: z
+    .string()
+    .min(8, "Password must be at least 8 characters")
+    .regex(/[A-Za-z]/, "Password must contain a letter")
+    .regex(/\d/, "Password must contain a number"),
 });
 
 export async function registerInstitution(formData: FormData) {
@@ -29,6 +34,18 @@ export async function registerInstitution(formData: FormData) {
   }
 
   const { institutionName, institutionType, campusName, fullName, email, password } = parsed.data;
+
+  // Bots fill hidden fields; humans never see this one.
+  if (String(formData.get("website_url") || "").trim()) {
+    return { error: "Invalid input." };
+  }
+  // Throttle repeated signups per email to slow down abuse.
+  const throttleKey = `signup:${email.toLowerCase()}`;
+  if (await isLockedOut(throttleKey)) {
+    return { error: "Too many attempts. Please try again later." };
+  }
+  await recordFailure(throttleKey);
+
   const admin = createAdminClient();
 
   // 1. Create Supabase Auth user

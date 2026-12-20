@@ -1,14 +1,14 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { sessionWithRole, ROLE_GROUPS } from "@/lib/auth-helpers";
 import { createClient } from "@/lib/supabase/server";
-import { createAdminClient } from "@/lib/supabase/admin";
 import { getSession } from "@/lib/data/session";
 import { getCurrentContext, requireRole } from "@/lib/auth-helpers";
 
 export async function createAcademicYear(formData: FormData) {
-  const session = await getSession();
-  if (!session) return { error: "Not authenticated" };
+  const session = await sessionWithRole(ROLE_GROUPS.admin);
+  if (!session) return { error: "You do not have permission for this action." };
 
   const supabase = await createClient();
   const { error } = await supabase.from("academic_years").insert({
@@ -24,8 +24,8 @@ export async function createAcademicYear(formData: FormData) {
 }
 
 export async function setCurrentAcademicYear(academicYearId: string) {
-  const session = await getSession();
-  if (!session) return { error: "Not authenticated" };
+  const session = await sessionWithRole(ROLE_GROUPS.admin);
+  if (!session) return { error: "You do not have permission for this action." };
 
   const supabase = await createClient();
   // Unset any existing current year first — only one can be current.
@@ -48,8 +48,8 @@ export async function setCurrentAcademicYear(academicYearId: string) {
 }
 
 export async function createCampus(formData: FormData) {
-  const session = await getSession();
-  if (!session) return { error: "Not authenticated" };
+  const session = await sessionWithRole(ROLE_GROUPS.admin);
+  if (!session) return { error: "You do not have permission for this action." };
 
   const supabase = await createClient();
   const { error } = await supabase.from("campuses").insert({
@@ -66,8 +66,8 @@ export async function createCampus(formData: FormData) {
 }
 
 export async function createDepartment(formData: FormData) {
-  const session = await getSession();
-  if (!session) return { error: "Not authenticated" };
+  const session = await sessionWithRole(ROLE_GROUPS.admin);
+  if (!session) return { error: "You do not have permission for this action." };
 
   const supabase = await createClient();
   const { error } = await supabase.from("departments").insert({
@@ -83,8 +83,8 @@ export async function createDepartment(formData: FormData) {
 }
 
 export async function createClass(formData: FormData) {
-  const session = await getSession();
-  if (!session) return { error: "Not authenticated" };
+  const session = await sessionWithRole(ROLE_GROUPS.admin);
+  if (!session) return { error: "You do not have permission for this action." };
 
   const supabase = await createClient();
   const yearLevelRaw = String(formData.get("yearLevel") || "");
@@ -102,8 +102,8 @@ export async function createClass(formData: FormData) {
 }
 
 export async function createSection(formData: FormData) {
-  const session = await getSession();
-  if (!session) return { error: "Not authenticated" };
+  const session = await sessionWithRole(ROLE_GROUPS.admin);
+  if (!session) return { error: "You do not have permission for this action." };
 
   const supabase = await createClient();
   const { error } = await supabase.from("sections").insert({
@@ -120,8 +120,8 @@ export async function createSection(formData: FormData) {
 }
 
 export async function createSubject(formData: FormData) {
-  const session = await getSession();
-  if (!session) return { error: "Not authenticated" };
+  const session = await sessionWithRole(ROLE_GROUPS.admin);
+  if (!session) return { error: "You do not have permission for this action." };
 
   const supabase = await createClient();
   const { error } = await supabase.from("subjects").insert({
@@ -138,8 +138,8 @@ export async function createSubject(formData: FormData) {
 }
 
 export async function assignSectionSubject(formData: FormData) {
-  const session = await getSession();
-  if (!session) return { error: "Not authenticated" };
+  const session = await sessionWithRole(ROLE_GROUPS.admin);
+  if (!session) return { error: "You do not have permission for this action." };
 
   const supabase = await createClient();
   const { error } = await supabase.from("section_subjects").upsert(
@@ -158,8 +158,8 @@ export async function assignSectionSubject(formData: FormData) {
 }
 
 export async function createClassroom(formData: FormData) {
-  const session = await getSession();
-  if (!session) return { error: "Not authenticated" };
+  const session = await sessionWithRole(ROLE_GROUPS.admin);
+  if (!session) return { error: "You do not have permission for this action." };
 
   const supabase = await createClient();
   const { error } = await supabase.from("classrooms").insert({
@@ -180,7 +180,7 @@ export async function deletePeriodAcrossWeek(campusId: string, periodNumber: num
     const { user, institutionId } = await getCurrentContext();
     await requireRole(["super_admin", "institution_owner", "admin"]);
 
-    const adminClient = createAdminClient();
+    const adminClient = await createClient();
 
     // Verify campus belongs to institution
     const { data: campus } = await adminClient
@@ -204,9 +204,8 @@ export async function deletePeriodAcrossWeek(campusId: string, periodNumber: num
     await adminClient.from("audit_logs").insert({
       institution_id: institutionId,
       actor_id: user.id,
-      target_id: campusId,
       action: "DELETE_PERIOD",
-      metadata: { periodNumber },
+      metadata: { campusId, periodNumber },
     });
 
     revalidatePath("/dashboard/setup");
@@ -228,7 +227,7 @@ export async function updatePeriodAcrossWeek(formData: FormData) {
     const endTime = String(formData.get("endTime"));
     const isBreak = formData.get("isBreak") === "on";
 
-    const adminClient = createAdminClient();
+    const adminClient = await createClient();
 
     const { error } = await adminClient
       .from("time_slots")
@@ -247,9 +246,8 @@ export async function updatePeriodAcrossWeek(formData: FormData) {
     await adminClient.from("audit_logs").insert({
       institution_id: institutionId,
       actor_id: user.id,
-      target_id: campusId,
       action: "UPDATE_PERIOD",
-      metadata: { periodNumber, label },
+      metadata: { campusId, periodNumber, label },
     });
 
     revalidatePath("/dashboard/setup");
@@ -265,8 +263,8 @@ export async function updatePeriodAcrossWeek(formData: FormData) {
  * already covered by an existing period number for this campus.
  */
 export async function createTimeSlotAcrossWeek(formData: FormData) {
-  const session = await getSession();
-  if (!session) return { error: "Not authenticated" };
+  const session = await sessionWithRole(ROLE_GROUPS.admin);
+  if (!session) return { error: "You do not have permission for this action." };
 
   const campusId = String(formData.get("campusId"));
   const periodNumber = Number(formData.get("periodNumber"));
