@@ -3,8 +3,7 @@ import Link from "next/link";
 import { Search, Loader2, Plus, FileUp, Users } from "lucide-react";
 import { PageHeader } from "@/components/ui/page-header";
 import { getSession } from "@/lib/data/session";
-import { getStudents } from "@/lib/data/students";
-import { getClassesWithSections } from "@/lib/data/academics";
+import { getStudentsPage } from "@/lib/data/students";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -13,8 +12,16 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Button } from "@/components/ui/button";
 import { initials } from "@/lib/utils";
 
-async function StudentsList({ institutionId, q }: { institutionId: string; q?: string }) {
-  const students = await getStudents(institutionId, q);
+async function StudentsList({ institutionId, q, page }: { institutionId: string; q?: string; page: number }) {
+  const { rows: students, total, pageSize } = await getStudentsPage(institutionId, q, page);
+  const lastPage = Math.max(1, Math.ceil(total / pageSize));
+  const pageHref = (p: number) => {
+    const params = new URLSearchParams();
+    if (q) params.set("q", q);
+    if (p > 1) params.set("page", String(p));
+    const qs = params.toString();
+    return qs ? `/dashboard/students?${qs}` : "/dashboard/students";
+  };
 
   return (
     <Card className="animate-in fade-in slide-in-from-bottom-4 duration-500 border-border/50 shadow-sm bg-card/50 backdrop-blur-sm">
@@ -79,6 +86,25 @@ async function StudentsList({ institutionId, q }: { institutionId: string; q?: s
             ) : null}
           </TableBody>
         </Table>
+        {total > pageSize ? (
+          <div className="flex items-center justify-between border-t border-border/50 px-4 py-3 text-sm text-muted-foreground">
+            <span>
+              Page {Math.min(page, lastPage)} of {lastPage} · {total} students
+            </span>
+            <div className="flex gap-2">
+              {page > 1 ? (
+                <Button asChild variant="outline" size="sm">
+                  <Link href={pageHref(page - 1)}>Previous</Link>
+                </Button>
+              ) : null}
+              {page < lastPage ? (
+                <Button asChild variant="outline" size="sm">
+                  <Link href={pageHref(page + 1)}>Next</Link>
+                </Button>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
       </CardContent>
     </Card>
   );
@@ -87,13 +113,13 @@ async function StudentsList({ institutionId, q }: { institutionId: string; q?: s
 export default async function StudentsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string }>;
+  searchParams: Promise<{ q?: string; page?: string }>;
 }) {
   const session = await getSession();
   if (!session) return null;
 
-  const { q } = await searchParams;
-  const classes = await getClassesWithSections(session.institution.id);
+  const { q, page } = await searchParams;
+  const pageNumber = Math.max(1, Number.parseInt(page ?? "1", 10) || 1);
 
   return (
     <div className="space-y-6">
@@ -142,7 +168,7 @@ export default async function StudentsPage({
           </div>
         </div>
       }>
-        <StudentsList institutionId={session.institution.id} q={q} />
+        <StudentsList key={`${q ?? ""}:${pageNumber}`} institutionId={session.institution.id} q={q} page={pageNumber} />
       </Suspense>
     </div>
   );

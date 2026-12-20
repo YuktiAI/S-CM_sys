@@ -20,7 +20,7 @@ feed as the seed of the "AI Intelligence Layer."
 
 | Module | Status |
 | --- | --- |
-| Auth (email/password, Parent Phone+PIN, `/signup` onboarding, `/forgot-password`) | Done |
+| Auth (email/password, parent phone + password, forced password change on first login, `/signup` onboarding, `/forgot-password`) | Done |
 | Multi-tenant institution + RBAC schema, enforced via Postgres RLS | Done |
 | Role-aware dashboard shell + live DB charts + role-specific home dashboards | Done |
 | Student Information System (list, search, 360° profile, CSV import, printable ID/TC/Report Card) | Done |
@@ -54,11 +54,25 @@ Still left for future phases: inventory/assets management, a *visual drag-and-dr
    ```bash
    cp .env.local.example .env.local
    # fill in NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY
-   # from Project Settings -> API in the Supabase dashboard
+   # from Project Settings -> API in the Supabase dashboard.
+   # Server-only (never prefix with NEXT_PUBLIC_):
+   #   SUPABASE_SERVICE_ROLE_KEY  - account creation, login throttle
+   #   GEMINI_API_KEY             - AI copilot
+   # Edge functions (set with `supabase secrets set`):
+   #   INSIGHTS_FUNCTION_SECRET   - required; the functions refuse calls without it
+   # Scripts only:
+   #   E2E_EMAIL / E2E_PASSWORD           - scripts/e2e-smoke.mjs
+   #   SETUP_ADMIN_EMAIL / _PASSWORD / _NAME - scripts/setup-db.mjs
    ```
 
 3. **Run the migrations** against your project (in order — they're
-   numbered because later files depend on earlier ones):
+   numbered because later files depend on earlier ones). Migration
+   `0022_audit_security_fixes.sql` tightens RLS, makes the documents
+   bucket private and drops `students.parent_pin`; read
+   `CHANGELOG-audit-fixes.md` before applying it to a database with data.
+   You can test all migrations on a throwaway local Postgres with
+   `supabase/tests/00_local_stub.sql` followed by the migrations and
+   `supabase/tests/rls_smoke.sql`:
    ```bash
    # Using the Supabase CLI, linked to your project:
    supabase link --project-ref your-project-ref

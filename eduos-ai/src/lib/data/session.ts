@@ -15,19 +15,23 @@ export interface Session {
  */
 export const getSession = cache(async (): Promise<Session | null> => {
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (!user) return null;
+  // getClaims() verifies the JWT locally when the project uses asymmetric
+  // signing keys, avoiding a second network round trip to Supabase Auth on
+  // every render (middleware has already refreshed the session).
+  const { data: claimsData } = await supabase.auth.getClaims();
+  const userId = claimsData?.claims?.sub;
+  if (!userId) return null;
+  const user = { id: userId };
 
   const { data: appUser } = await supabase
     .from("app_users")
     .select("*, institution:institutions(*)")
     .eq("id", user.id)
-    .single();
+    .maybeSingle();
 
   if (!appUser) return null;
+  // Deactivated accounts lose access immediately.
+  if ((appUser as { status?: string }).status !== "active") return null;
 
   const { institution, ...appUserRow } = appUser as any;
   if (!institution) return null;

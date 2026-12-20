@@ -11,7 +11,7 @@ export const metadata = {
 
 export default async function AddEmployeePage() {
   const session = await getSession();
-  if (!session) redirect("/login");
+  if (!session) redirect("/auth/signout?reason=inactive");
 
   if (!["super_admin", "institution_owner", "principal", "admin", "hr_manager"].includes(session.appUser.role)) {
     redirect("/dashboard/hr");

@@ -31,24 +31,51 @@ export async function updateSession(request: NextRequest) {
   );
 
   const { data: claimsData } = await supabase.auth.getClaims();
-  const user = claimsData?.claims?.sub ? { id: claimsData.claims.sub } : null;
+  const claims = claimsData?.claims;
+  const user = claims?.sub ? { id: claims.sub } : null;
+  const pathname = request.nextUrl.pathname;
 
   const publicPaths = ["/login", "/signup", "/auth", "/forgot-password"];
-  const isPublicPath = publicPaths.some((p) =>
-    request.nextUrl.pathname.startsWith(p)
-  );
-  const isRootPath = request.nextUrl.pathname === "/";
+  const isPublicPath = publicPaths.some((p) => pathname === p || pathname.startsWith(`${p}/`));
+  const isRootPath = pathname === "/";
+  const isApiPath = pathname.startsWith("/api/");
 
-  if (!user && !isPublicPath && !isRootPath) {
+  // API routes do their own auth and must answer with JSON, not a redirect
+  // to the login page (mobile clients send a Bearer token, not cookies).
+  if (isApiPath) {
+    return supabaseResponse;
+  }
+
+  if (!user && !isPublicPath && !isRootPath && pathname !== "/change-password") {
     const url = request.nextUrl.clone();
     url.pathname = "/login";
-    url.searchParams.set("redirectTo", request.nextUrl.pathname);
+    url.search = "";
+    url.searchParams.set("redirectTo", pathname);
     return NextResponse.redirect(url);
   }
 
-  if (user && isPublicPath) {
+  if (!user && pathname === "/change-password") {
+    const url = request.nextUrl.clone();
+    url.pathname = "/login";
+    url.search = "";
+    return NextResponse.redirect(url);
+  }
+
+  // Accounts created by staff carry a temporary password: force a change first.
+  const mustChange = Boolean(
+    (claims?.user_metadata as { must_change_password?: boolean } | undefined)?.must_change_password
+  );
+  if (user && mustChange && pathname !== "/change-password" && !pathname.startsWith("/auth")) {
+    const url = request.nextUrl.clone();
+    url.pathname = "/change-password";
+    url.search = "";
+    return NextResponse.redirect(url);
+  }
+
+  if (user && isPublicPath && !pathname.startsWith("/auth")) {
     const url = request.nextUrl.clone();
     url.pathname = "/dashboard";
+    url.search = "";
     return NextResponse.redirect(url);
   }
 

@@ -2,7 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { requireRole, getCurrentContext } from "@/lib/auth-helpers";
+import { requireRole, getCurrentContext, canManageRole } from "@/lib/auth-helpers";
+import { setAccountBanned } from "@/lib/security/accounts";
 import { createUserSchema, updateUserStatusSchema, updateUserRoleSchema } from "@/lib/validations/users";
 
 const USER_ADMIN_ROLES = ["super_admin", "institution_owner", "principal", "admin"];
@@ -19,9 +20,9 @@ export async function createUser(formData: FormData) {
       role: formData.get("role"),
     });
 
-    // Prevent ordinary admins from creating super admins
-    if (parsed.role === "super_admin" && user.role !== "super_admin") {
-      return { error: "Only super_admins can create other super_admins" };
+    // Role hierarchy: you can only create roles below your own.
+    if (!canManageRole(user.role, parsed.role)) {
+      return { error: "You cannot create a user with this role." };
     }
 
     const adminClient = createAdminClient();
@@ -33,6 +34,8 @@ export async function createUser(formData: FormData) {
       email_confirm: true,
       user_metadata: {
         full_name: parsed.fullName,
+        // The admin chose this password, so the user must replace it.
+        must_change_password: true,
       }
     });
 
@@ -57,7 +60,12 @@ export async function createUser(formData: FormData) {
 
     // 3. Auto-link to specific role tables (Student / Parent)
     if (parsed.role === "student") {
-      const studentNum = `STU-${new Date().getFullYear()}-${Math.floor(Math.random() * 10000).toString().padStart(4, "0")}`;
+      const { data: studentNumData } = await adminClient.rpc("next_document_number_for", {
+        p_institution_id: institutionId,
+        p_doc_type: "student",
+        p_prefix: "STU",
+      });
+      const studentNum = (studentNumData as string | null) || `STU-${Date.now()}`;
       
       const { data: studentData, error: studentError } = await adminClient.from("students").insert({
         institution_id: institutionId,
@@ -82,14 +90,23 @@ export async function createUser(formData: FormData) {
             .eq("is_current", true)
             .single();
 
-          if (yearData) {
-            await adminClient.from("student_enrollments").insert({
+          const { data: section } = await adminClient
+            .from("sections")
+            .select("id, class_id")
+            .eq("id", sectionId)
+            .eq("institution_id", institutionId)
+            .maybeSingle();
+
+          if (yearData && section) {
+            const { error: enrollError } = await adminClient.from("student_enrollments").insert({
               institution_id: institutionId,
               student_id: studentData.id,
               academic_year_id: yearData.id,
-              section_id: sectionId,
-              status: "active"
+              class_id: section.class_id,
+              section_id: section.id,
+              enrollment_status: "enrolled",
             });
+            if (enrollError) console.error("Failed to enroll student:", enrollError.message);
           }
         }
       }
@@ -141,9 +158,9 @@ export async function updateUserStatus(userId: string, status: "active" | "inact
 
     if (!target) return { error: "User not found or unauthorized" };
 
-    // Prevent deactivating super_admin unless you are super_admin
-    if (target.role === "super_admin" && user.role !== "super_admin") {
-      return { error: "Cannot modify super_admin status" };
+    if (target.id === user.id) return { error: "You cannot change your own status." };
+    if (!canManageRole(user.role, target.role)) {
+      return { error: "You cannot change the status of this user." };
     }
 
     const { error } = await adminClient
@@ -152,6 +169,9 @@ export async function updateUserStatus(userId: string, status: "active" | "inact
       .eq("id", parsed.userId);
 
     if (error) return { error: error.message };
+
+    // Block (or restore) sign-in at the auth level too.
+    await setAccountBanned(parsed.userId, parsed.status === "inactive");
 
     // Log action
     await adminClient.from("audit_logs").insert({
@@ -177,8 +197,8 @@ export async function updateUserRole(userId: string, role: string) {
     const parsed = updateUserRoleSchema.parse({ userId, role });
     const adminClient = createAdminClient();
 
-    if (parsed.role === "super_admin" && user.role !== "super_admin") {
-      return { error: "Only super_admins can grant super_admin role" };
+    if (!canManageRole(user.role, parsed.role)) {
+      return { error: "You cannot grant this role." };
     }
 
     const { data: target } = await adminClient
@@ -190,8 +210,9 @@ export async function updateUserRole(userId: string, role: string) {
 
     if (!target) return { error: "User not found or unauthorized" };
 
-    if (target.role === "super_admin" && user.role !== "super_admin") {
-      return { error: "Cannot modify super_admin role" };
+    if (target.id === user.id) return { error: "You cannot change your own role." };
+    if (!canManageRole(user.role, target.role)) {
+      return { error: "You cannot change the role of this user." };
     }
 
     const { error } = await adminClient

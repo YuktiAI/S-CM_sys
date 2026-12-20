@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { ParentAccessForm } from "@/components/students/parent-access-form";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -189,41 +190,9 @@ export function StudentProfileView({
             </CardHeader>
             <CardContent>
               <p className="text-sm text-muted-foreground mb-4">
-                Set a Phone Number and a 4-digit PIN. The parent can use these credentials to log in and view their child's attendance and fees.
+                Create a portal login for the parent. They sign in with this phone number and a one-time password, then choose their own.
               </p>
-              <form action={async (formData) => {
-                const { updateStudentParentAuth } = await import("@/lib/actions/students");
-                await updateStudentParentAuth(student.id, formData);
-              }} className="flex items-end gap-4 max-w-lg">
-                <div className="grid gap-2 flex-1">
-                  <label className="text-sm font-medium">Parent Phone Number</label>
-                  <input 
-                    name="phone"
-                    defaultValue={student.parent_phone || ""}
-                    placeholder="e.g. 9876543210"
-                    className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background" 
-                    required 
-                  />
-                </div>
-                <div className="grid gap-2 w-32">
-                  <label className="text-sm font-medium">4-Digit PIN</label>
-                  <input 
-                    name="pin"
-                    type="password"
-                    maxLength={4}
-                    defaultValue={student.parent_pin || ""}
-                    placeholder="****"
-                    className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background" 
-                    required 
-                  />
-                </div>
-                <button 
-                  type="submit"
-                  className="h-10 px-4 py-2 bg-primary text-primary-foreground hover:bg-primary/90 inline-flex items-center justify-center whitespace-nowrap rounded-md text-sm font-medium"
-                >
-                  Save Access
-                </button>
-              </form>
+              <ParentAccessForm studentId={student.id} defaultPhone={student.parent_phone || ""} />
             </CardContent>
           </Card>
         </TabsContent>
@@ -235,7 +204,7 @@ export function StudentProfileView({
             <CardContent>
               <form action={async (formData) => {
                 const { addStudentDocument } = await import("@/lib/actions/students");
-                await addStudentDocument(student.institution_id, student.id, formData);
+                await addStudentDocument(student.id, formData);
               }}>
                 <div className="flex flex-col gap-4 max-w-md">
                   <div className="border border-border rounded-lg p-4 bg-muted/20">

@@ -37,6 +37,8 @@ export default function SignupPage() {
       </div>
 
       <form onSubmit={handleSubmit} className="flex flex-col gap-3.5">
+        {/* Honeypot: hidden from people, often filled by bots */}
+        <input type="text" name="website_url" tabIndex={-1} autoComplete="off" aria-hidden="true" className="hidden" />
         <div className="flex flex-col gap-1.5">
           <Label htmlFor="institutionName" className="text-xs font-semibold text-slate-700">
             Institution Name
@@ -121,8 +123,8 @@ export default function SignupPage() {
           <PasswordInput
             id="password"
             name="password"
-            minLength={6}
-            placeholder="Minimum 6 characters"
+            minLength={8}
+            placeholder="At least 8 characters, letters and numbers"
             className="h-10 rounded-xl border-slate-200 bg-slate-50/50 focus-visible:bg-white"
             required
           />

@@ -2,7 +2,6 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
-import { createAdminClient } from "@/lib/supabase/admin";
 import { requireRole } from "@/lib/auth-helpers";
 
 const BROADCAST_ROLES = [
@@ -77,7 +76,8 @@ export async function publishAnnouncement(formData: FormData) {
     if (error) return { error: error.message };
 
     // Fan out in-app notifications to the targeted audience
-    const admin = createAdminClient();
+    // User-scoped client: staff RLS allows reading recipients and inserting notifications.
+    const admin = await createClient();
     const targetUserIds = new Set<string>();
 
     if (normalized === "staff only" || normalized === "staff") {

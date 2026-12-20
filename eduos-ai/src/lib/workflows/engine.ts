@@ -60,8 +60,7 @@ function evaluateConditions(event: WorkflowEvent, conditions: any[]) {
 
 export async function processEvent(event: WorkflowEvent) {
   const adminClient = createAdminClient();
-  
-  console.log("ENGINE: Processing event:", event.type, "for entity:", event.entityId, "inst:", event.institutionId);
+
 
   // 1. Fetch active workflows for this trigger event and institution
   const { data: workflows, error: wfError } = await adminClient
@@ -71,7 +70,7 @@ export async function processEvent(event: WorkflowEvent) {
     .eq("trigger_event", event.type)
     .eq("status", "active");
 
-  console.log("ENGINE: Found workflows:", workflows?.length, "Error:", wfError);
+  if (wfError) console.error("workflow lookup failed", { type: event.type, code: wfError.code });
 
   if (wfError || !workflows || workflows.length === 0) {
     return; // No workflows to run

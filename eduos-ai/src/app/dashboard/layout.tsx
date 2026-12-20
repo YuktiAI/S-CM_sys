@@ -47,7 +47,7 @@ async function TopbarWithNotifications({
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   const session = await getSession();
-  if (!session) redirect("/login");
+  if (!session) redirect("/auth/signout?reason=inactive");
 
   const items = navForRole(session.appUser.role);
 

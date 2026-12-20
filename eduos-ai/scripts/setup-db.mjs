@@ -224,8 +224,16 @@ async function main() {
   }
 
   // ── Step 3: Create Auth user ──
-  console.log("\n👤 Creating auth user: nitishrhonnali@gmail.com...");
-  const userId = await createAuthUser("nitishrhonnali@gmail.com", "Abc@3421");
+  // Admin login comes from the environment; never hard-code real credentials.
+  const ADMIN_EMAIL = process.env.SETUP_ADMIN_EMAIL;
+  const ADMIN_PASSWORD = process.env.SETUP_ADMIN_PASSWORD;
+  const ADMIN_NAME = process.env.SETUP_ADMIN_NAME || "Demo Principal";
+  if (!ADMIN_EMAIL || !ADMIN_PASSWORD || ADMIN_PASSWORD.length < 12) {
+    console.error("Set SETUP_ADMIN_EMAIL and SETUP_ADMIN_PASSWORD (12+ characters) to create the first admin.");
+    process.exit(1);
+  }
+  console.log(`\n👤 Creating auth user: ${ADMIN_EMAIL}...`);
+  const userId = await createAuthUser(ADMIN_EMAIL, ADMIN_PASSWORD);
 
   if (!userId) {
     console.error("❌ Could not create auth user. Exiting.");
@@ -238,14 +246,13 @@ async function main() {
     id: userId,
     institution_id: "11111111-1111-1111-1111-111111111111",
     role: "principal",
-    full_name: "Nitish Rhonnali",
-    email: "nitishrhonnali@gmail.com",
+    full_name: ADMIN_NAME,
+    email: ADMIN_EMAIL,
   }, "id");
 
   console.log("\n🎉 Done!");
   console.log("   → Visit:  http://localhost:3000");
-  console.log("   → Email:  nitishrhonnali@gmail.com");
-  console.log("   → Pass:   Abc@3421");
+  console.log(`   → Email:  ${ADMIN_EMAIL}`);
   console.log("   → Role:   principal (full access)\n");
 }
 

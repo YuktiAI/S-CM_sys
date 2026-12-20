@@ -13,7 +13,7 @@ export const metadata = {
 
 export default async function AddStudentPage() {
   const session = await getSession();
-  if (!session) redirect("/login");
+  if (!session) redirect("/auth/signout?reason=inactive");
 
   if (!["super_admin", "institution_owner", "principal", "admin", "admission_officer"].includes(session.appUser.role)) {
     redirect("/dashboard/students");

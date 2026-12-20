@@ -29,6 +29,11 @@ export function AddEmployeeDialog() {
         setError(result.error);
       } else {
         setOpen(false);
+        const c = result.credentials?.[0];
+        if (c) {
+          // Shown once; the employee must set their own password at first sign-in.
+          alert(`Staff account created.\n\nLogin: ${c.login}\nTemporary password: ${c.password}\n\nShare it privately.`);
+        }
       }
     });
   }

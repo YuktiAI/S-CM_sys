@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { ArrowRight, Mail, Phone } from "lucide-react";
-import { signIn } from "@/lib/actions/auth";
+import { signIn, signInParent } from "@/lib/actions/auth";
 import { AuthShell } from "@/components/auth/auth-shell";
 import { PasswordInput } from "@/components/auth/password-input";
 import { Button } from "@/components/ui/button";
@@ -11,7 +11,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ redirectTo?: string; error?: string }>;
+  searchParams: Promise<{ redirectTo?: string; error?: string; tab?: string }>;
 }) {
   const params = await searchParams;
 
@@ -22,7 +22,7 @@ export default async function LoginPage({
         <p className="mt-1 text-sm text-slate-500">Sign in to continue to your institution workspace.</p>
       </div>
 
-      <Tabs defaultValue="staff" className="w-full">
+      <Tabs defaultValue={params.tab === "parent" ? "parent" : "staff"} className="w-full">
         <TabsList className="mb-5 grid w-full grid-cols-2 rounded-xl bg-slate-100/90 p-1">
           <TabsTrigger value="staff" className="rounded-lg text-xs font-semibold">
             Staff &amp; Students
@@ -73,7 +73,7 @@ export default async function LoginPage({
               />
             </div>
 
-            {params.error && !params.error.includes("Phone") ? (
+            {params.error && !params.error.startsWith("Phone login") ? (
               <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700">
                 {params.error}
               </p>
@@ -90,15 +90,7 @@ export default async function LoginPage({
 
         <TabsContent value="parent">
           <form
-            action={async (formData) => {
-              "use server";
-              const phone = formData.get("phone");
-              const pin = formData.get("pin");
-              formData.set("email", `${phone}@parent.local`);
-              formData.set("password", `${pin}000`);
-              const { signIn: doSignIn } = await import("@/lib/actions/auth");
-              return doSignIn(formData);
-            }}
+            action={signInParent}
             className="flex flex-col gap-4"
           >
             <input type="hidden" name="redirectTo" value={params.redirectTo || "/dashboard"} />
@@ -120,20 +112,22 @@ export default async function LoginPage({
             </div>
 
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor="pin" className="text-xs font-semibold text-slate-700">
-                4-Digit PIN
+              <Label htmlFor="parent-password" className="text-xs font-semibold text-slate-700">
+                Password
               </Label>
               <PasswordInput
-                id="pin"
-                name="pin"
-                placeholder="****"
-                maxLength={4}
+                id="parent-password"
+                name="password"
+                placeholder="Enter your password"
                 className="h-10 rounded-xl border-slate-200 bg-slate-50/50 focus-visible:bg-white"
                 required
               />
+              <p className="text-[11px] text-slate-500">
+                First time? Use the temporary password your school gave you. You will be asked to set a new one.
+              </p>
             </div>
 
-            {params.error && params.error.includes("Phone") ? (
+            {params.error && params.error.startsWith("Phone login") ? (
               <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700">
                 {params.error}
               </p>

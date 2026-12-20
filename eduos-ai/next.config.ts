@@ -9,7 +9,6 @@ const nextConfig: NextConfig = {
       "lucide-react",
       "recharts",
       "date-fns",
-      "framer-motion",
       "@radix-ui/react-avatar",
       "@radix-ui/react-checkbox",
       "@radix-ui/react-dialog",

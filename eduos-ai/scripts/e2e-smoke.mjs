@@ -1,8 +1,13 @@
 import puppeteer from "puppeteer";
 
-const BASE_URL = process.env.BASE_URL || "http://localhost:3002";
-const TEST_EMAIL = process.env.E2E_EMAIL || "nitishrhonnali@gmail.com";
-const TEST_PASSWORD = process.env.E2E_PASSWORD || "Abc@3421";
+const BASE_URL = process.env.BASE_URL || "http://localhost:3000";
+// Credentials come only from the environment. Never commit real logins.
+const TEST_EMAIL = process.env.E2E_EMAIL;
+const TEST_PASSWORD = process.env.E2E_PASSWORD;
+if (!TEST_EMAIL || !TEST_PASSWORD) {
+  console.error("Set E2E_EMAIL and E2E_PASSWORD (a dedicated test account) before running the smoke test.");
+  process.exit(1);
+}
 
 const PUBLIC_ROUTES = ["/login", "/signup", "/forgot-password"];
 const AUTH_ROUTES = [

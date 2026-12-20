@@ -9,7 +9,7 @@ export const metadata = { title: "Integrations | EduOS" };
 
 export default async function IntegrationsSettingsPage() {
   const session = await getSession();
-  if (!session) redirect("/login");
+  if (!session) redirect("/auth/signout?reason=inactive");
 
   try {
     await requireRole(["super_admin", "institution_owner", "admin", "principal"]);

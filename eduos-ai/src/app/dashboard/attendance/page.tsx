@@ -12,10 +12,11 @@ async function AttendanceContent({ sectionId, date }: { sectionId?: string; date
   const session = await getSession();
   if (!session) return null;
 
-  const classes = await getClassesWithSections(session.institution.id);
-  const roster = sectionId
-    ? await getSectionRosterWithAttendance(session.institution.id, sectionId, date)
-    : null;
+  // Both queries are independent, so run them together (audit P5).
+  const [classes, roster] = await Promise.all([
+    getClassesWithSections(session.institution.id),
+    sectionId ? getSectionRosterWithAttendance(session.institution.id, sectionId, date) : Promise.resolve(null),
+  ]);
 
   return (
     <div className="flex flex-col gap-5 animate-in fade-in slide-in-from-bottom-4 duration-500">
